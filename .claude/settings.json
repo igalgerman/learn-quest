@@ -1,0 +1,62 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for P in python3 python \"$HOME/miniforge3/python.exe\"; do \"$P\" -c \"\" 2>/dev/null && break; done; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for P in python3 python \"$HOME/miniforge3/python.exe\"; do \"$P\" -c \"\" 2>/dev/null && break; done; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/usage_record.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for P in python3 python \"$HOME/miniforge3/python.exe\"; do \"$P\" -c \"\" 2>/dev/null && break; done; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/usage_record.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for P in python3 python \"$HOME/miniforge3/python.exe\"; do \"$P\" -c \"\" 2>/dev/null && break; done; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/usage_record.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for P in python3 python \"$HOME/miniforge3/python.exe\"; do \"$P\" -c \"\" 2>/dev/null && break; done; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "mattpocock-skills@claude-plugins-official": true
+  }
+}
