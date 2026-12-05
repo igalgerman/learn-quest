@@ -165,19 +165,26 @@ const daily=()=>{try{return T.S().set.noDaily?null:T.dailyEnsure();}catch(e){ret
 const quest=()=>(T.quest&&T.quest())||{e:'⭐',k:'⭐'};
 /* a together / at-home step (tog:, rw:) is not a scene: no story line, the story does not move */
 const isScene=id=>!/:/.test(String(id));
+/* #2215 ROOT CAUSE: the story moved only from stepCheck, which needs the in-memory step (cur); leaving the screen inside the 600 ms the closing line waits, or a reload, or
+   finishing the mission another way lost cur, so the step was done but the story stayed: the next step played the same scene's opening again. Now the day's path records
+   the scene each step plays (d.sp, the story index when it started); a done step whose scene is still the current one moves the story, once (a second device that already moved it makes the index larger). */
+const spKey=(i,id)=>i+':'+id;
+const spMoved=(d,i,id)=>{const k=d&&d.sp&&d.sp[spKey(i,id)];return k!=null&&SM()&&SM().idx(SM().pos())!==k;};
+FR.catchUp=()=>{const d=daily(),M=SM();if(!d||!M||!d.sp)return 0;let n=0;d.t.forEach((id,i)=>{if(d.done[i]===1&&isScene(id)&&d.sp[spKey(i,id)]===M.idx(M.pos())&&!(cur&&cur.i===i&&cur.id===id&&cur.d===d.d&&!cur.done)){M.advance();n++;}});return n;};
 FR.stepStart=(i,go)=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return false;}cur={i,d:d.d,id:d.t[i]};
+  FR.catchUp();/* #2215 a step finished earlier whose story move was missed moves it now, before this step picks its scene */const sm=SM();if(sm&&isScene(cur.id)){(d.sp=d.sp||{})[spKey(cur.i,cur.id)]=sm.idx(sm.pos());O.persist();}
   const fits=SM()&&SM().fit&&isScene(cur.id)?SM().fit(cur.id):false;   /* #1326 the scene that plays is of the kind of this step; #1444 no match (art, music, the chapter's last scene): the scene's own line stays (#386/#387), but no English words on it */
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
   const it=window.SHIP&&SHIP.latest&&SHIP.latest(),ck=it?it.i+':'+d.d:'',carry=it&&O.save&&O.save.carryK!==ck?SHIP.carrySay(it.i)+GSEP:'';/* #1421 the carry line once per piece and day */if(carry){O.save.carryK=ck;O.persist();}
-  lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits||!SM().lead?SM().scene().open:SM().lead()):'';if(lead&&!fits&&O.track)O.track('lead',{why:'nofit',st:String(cur.id).slice(0,20)});/* #1444 the log says a step started on a scene of another kind */PATHBAR.render();
+  lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits?SM().neutral:!SM().lead?SM().scene().open:SM().lead()):'';/* #2262 a scene of another kind than the mission: one short neutral line, never the other mission's opening */if(lead&&O.track)O.track('lead',{why:fits?'fit':'nofit',st:String(cur.id).slice(0,20),sc:SM().pos().c+'.'+SM().pos().s});/* #1444 the log says a step started on a scene of another kind; #2262 with the synthetic scene + mission ids */PATHBAR.render();
   if(lead&&O.save&&!FR.introSeen(O.save)&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';/* #1571 with a start callback the opening comes FIRST: the mission screen opens only after the button, so nothing speaks or runs under the card */
     if(go){FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;go();leadOnScreen();}},1);return true;}
     FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}return false;};
 /* #1421 true when the step that just finished closes a story chapter: the big celebration follows, so the calm chime is skipped */
 FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&(p=>SM().next(p).c!==p.c)(SM().pos()));};
 FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!==cur.id||!d.done[cur.i]||cur.done)return;cur.done=1;PATHBAR.render();
-  if(!SM()||!isScene(cur.id))return;const sc=SM().scene(),close=sc.close;SM().advance();
+  if(!SM()||!isScene(cur.id))return;const sc=SM().scene(),close=sc.close;if(!spMoved(d,cur.i,cur.id))SM().advance();/* #2215 not again when the other device or catchUp already moved it */
   const t=d.done.slice(d.bs|0).every(Boolean)?close+' '+ALL:close;
   const card=$('#ov:not([hidden]) .card');if(card&&!card.querySelector('.frstory')){const s=h('div','frstory',`<span class="frq">${quest().k}</span><span>${t}</span>`);
     const row=card.querySelector('.btnrow');if(row)card.insertBefore(s,row);else card.appendChild(s);O.later(D(1200),()=>{if(s.isConnected){last=t;voice(T.spk(t));}},'lead');/* #1444 the result card stays in the page: not after he left the screen */
@@ -200,6 +207,18 @@ function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the
   else if(LN&&LN.state)try{const st=LN.state(),sk=id==='ln-math'?(st.rc||[]).find(x=>(LN.DRILL_IDS||[]).includes(x)):'a:'+id,k=sk&&st.k[sk];
     if(k&&!k.lk){const l=Math.max(1,Math.min(LN.maxLv(sk),(k.l|0||1)+(a==='h'?-1:1)));if(l!==k.l)LN.setLevel(sk,l);}}catch(e){}
   if(DL&&DL.add){const d=new Date();DL.add(O.today(),[d.getHours()*60+d.getMinutes(),lv?'lv:'+lv.id:id,0,0,0,0,'f',{ez:a}]);}O.persist();}
+/* #1077 after LEAVING an activity (not after finishing it: that has its own result card with the easy / hard question): one tiny optional strip "did you like it?"
+   with 👍 / 👎, never a blocking card, no voice. At most 3 a day, once per activity per day; it goes by itself after a while, when he taps, or when the next screen / activity opens.
+   The answer is one 'like' event (m = mission id, a = y | n); nothing else is stored. */
+const LIKE={q:'אָהַבְתָּ?',MAX:3,SHOW_MS:12000};FR.LIKE=LIKE;
+let likeEl=null;const likeOff=()=>{if(likeEl){likeEl.remove();likeEl=null;}};
+O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.classList.contains('hlocked')||document.querySelector('.tlock,.hlock'))return;
+  const d=O.today(),k=S.lk&&S.lk.d===d?S.lk:(S.lk={d,n:0,ids:[]});if(k.n>=LIKE.MAX||k.ids.includes(id))return;k.n++;k.ids.push(id);O.persist();
+  setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
+    [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
+      b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
+    document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
    #410 once per path (save.frtch = the path): the friend makes a funny mistake on something the kid knows (KNOW: known), one tap
@@ -308,7 +327,7 @@ const PATHBAR={render(){let b=$('#frPath');const d=cur&&daily();
 /* screens: the friend is on the math play screen and on any screen of a path step; quizzes and activities mount it themselves */
 const ACTS=['sTal','sPlay','sLearn'];
 O.on('screen',id=>{if(pendIntro){dropIntro();cur=null;lead='';}FR.reset();
-  if(cur&&!ACTS.includes(id)&&id!=='sWorld'){cur=null;lead='';}
+  if(cur&&!ACTS.includes(id)&&id!=='sWorld'){const dd=daily();if(dd&&dd.d===cur.d&&dd.t[cur.i]===cur.id&&dd.done[cur.i]===1){cur.done=1;FR.catchUp();}cur=null;lead='';}/* #2215 he left a finished step before its closing line: the story still moves */
   PATHBAR.render();
   if(id==='sPlay')task=taskKind('math');
   if(id==='sPlay'||(cur&&id==='sTal'))setTimeout(()=>{if(!$('#'+id).hidden){FR.mount();const ld=!!lead;if(id==='sPlay'||id==='sTal')leadOnScreen();if(id==='sPlay'&&FR.shown())missionStart($('#sPlay'),ld);}},0);
