@@ -73,9 +73,9 @@ const { chromium } = require('playwright');
   await p.evaluate(() => { const c = document.querySelector('#sTal .dall .dcard'); if (c) c.click(); }); await L.sleep(200);
   r = await p.evaluate(() => String((window.TAL.S().daily || {}).ch));
   ok('P1.2 picking a building builds the day from it', /^b:/.test(r), r);
-  // P1.3 explore door: <= 4 buildings, no "0/24" star counts
+  // P1.3 explore door: <= 5 buildings (#2208: the Thinking Games World is a peer entry by owner order), no "0/24" star counts
   r = await p.evaluate(() => { const T = window.TAL; T.openGroup(T.GROUPS.find(g => g.id === 'explore')); const c = [...document.querySelectorAll('#sTal .bld')]; return { n: c.length, txt: c.map(x => x.textContent) }; });
-  ok('P1.3 explore door: <= 4 buildings', r.n >= 2 && r.n <= 4, JSON.stringify(r));
+  ok('P1.3 explore door: <= 5 buildings (#2208 owner order: new peer entry)', r.n >= 2 && r.n <= 5, JSON.stringify(r));
   ok('P1.3 building cards: no "0/24" counts', !r.txt.some(t => /\d+\/\d+/.test(t)), JSON.stringify(r.txt));
   // P1.4 building screen: description spoken not shown, <= 4 tiles at first, one more after trying them all, no word race in the kid menu
   r = await p.evaluate(() => { const T = window.TAL; const b = T.BUILD.find(x => x.id === 'read'); window.__said = []; T.openBuilding(b);
@@ -250,8 +250,8 @@ const { chromium } = require('playwright');
   // G7 (phone): kid text >= 16px and tap targets >= 44px on the menus (the 🔊 .rdb has a 44px hit area of its own; the parent button is not for the kid)
   if (L.variant === 'phone') {
     const g7 = () => p.evaluate(() => { const out = []; const vis = e => e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden';
-      document.querySelectorAll('#sTal button,#sWorld button').forEach(e => { if (!vis(e) || e.closest('.rdb,.parbtn')) return; const r = e.getBoundingClientRect(); if (r.width < 43.5 || r.height < 43.5) out.push(e.className + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)); });
-      document.querySelectorAll('#sTal *,#sWorld *').forEach(e => { if (!vis(e) || e.closest('.parbtn,.statline,.reset')) return; if (![...e.childNodes].some(c => c.nodeType === 3 && /[א-ת]/.test(c.textContent))) return; const fs = parseFloat(getComputedStyle(e).fontSize); if (fs < 16) out.push((e.parentElement.className || '') + '>' + e.tagName + ' ' + fs + 'px'); });
+      document.querySelectorAll('#sTal button,#sWorld button').forEach(e => { if (!vis(e) || e.closest('.rdb')) return; const r = e.getBoundingClientRect(); if (r.width < 43.5 || r.height < 43.5) out.push(e.className + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)); });
+      document.querySelectorAll('#sTal *,#sWorld *').forEach(e => { if (!vis(e) || e.closest('.statline,.reset')) return; if (![...e.childNodes].some(c => c.nodeType === 3 && /[א-ת]/.test(c.textContent))) return; const fs = parseFloat(getComputedStyle(e).fontSize); if (fs < 16) out.push((e.parentElement.className || '') + '>' + e.tagName + ' ' + fs + 'px'); });
       return [...new Set(out)]; });
     for (const [nm, fn] of [['hub', () => window.TAL.openHub()], ['journey (math world)', () => { const O = window.OREN; O.WORLDS.forEach(w => { O.save.story[w.id + '-in'] = 1; }); O.save.s[O.WORLDS[1].levels[0].id] = 1; O.showJourney(); }], ['world', () => { const O = window.OREN; O.showWorld(O.WORLDS[0]); }],
       ['something else', () => { const T = window.TAL; delete T.S().daily; T.otherDay(); }], ['pixel editor', () => window.TAL.ACT['art-draw'].run(() => window.OREN.showMap())]]) {
@@ -396,6 +396,18 @@ const { chromium } = require('playwright');
     const rn = await q.evaluate(async k => { const o = {}; for (const x of k) o[x] = await window.__oren4.renderAudio('amb', x, 8); return o; }, ['birds', 'waves', 'wind', 'drip', 'crickets', 'hum', 'tick']);
     ok('#1016 every ambience sound is real but quiet (not silent, peak below 0.12)', Object.values(rn).every(r => r.rms > 0.0003 && r.peak < 0.12), JSON.stringify(rn));
     await q.context().close(); }
+  // #2216 K3: the sTal hub - doors big and spaced, a tap on a dead area gives a friendly signal (doors wiggle + the question is said)
+  { await p.evaluate(() => { window.__said = []; const s0 = window.OREN.say; window.OREN.say = (...x) => { window.__said.push(String(x[0])); return s0.apply(window.OREN, x); }; window.TAL.openHub(); }); await p.waitForTimeout(300);
+    const g = await p.evaluate(() => { const r = [...document.querySelectorAll('#sTal .gdoor')].map(e => e.getBoundingClientRect()); const gap = r.length > 1 ? Math.min(...r.slice(1).map((x, i) => Math.max(x.left - r[i].right, x.top - r[i].bottom, r[i].left - x.right, r[i].top - x.bottom))) : 99; return { n: r.length, minW: Math.min(...r.map(x => x.width)), minH: Math.min(...r.map(x => x.height)), gap }; });
+    ok('#2216 hub doors are large (>=100px) and spaced (>=8px)', g.n > 0 && g.minW >= 100 && g.minH >= 100 && g.gap >= 8, JSON.stringify(g));
+    await p.evaluate(() => { window.__said = []; document.querySelector('#sTal .whead h1').click(); });
+    const d = await p.evaluate(() => ({ nudge: document.querySelector('#sTal .gdoors').classList.contains('nudge'), said: window.__said.filter(x => x === 'מָה נְשַׂחֵק?').length }));
+    ok('#2216 a tap on a dead area of the hub gives the signal (doors wiggle, question said)', d.nudge && d.said >= 1, JSON.stringify(d));
+    await p.evaluate(() => { window.__said = []; document.querySelector('#sTal .gdoor').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    ok('#2216 a tap on a door is not a dead tap (no nudge line)', await p.evaluate(() => !window.__said.includes('מָה נְשַׂחֵק?')), '');
+    await p.evaluate(() => { window.TAL.openGroup(window.TAL.GROUPS[0]); window.__said = []; ; document.querySelector('#sTal .whead h1').click(); });
+    ok('#2216 after leaving the hub, a non-button tap on another sTal screen gives no hub nudge', await p.evaluate(() => !window.__said.includes('מָה נְשַׂחֵק?') && !document.querySelector('.gdoors.nudge')), await p.evaluate(() => JSON.stringify([window.__said, !!document.querySelector('.gdoors.nudge')])));
+  }
   await b.close();
   L.finish('simplicity', res);
 })();
