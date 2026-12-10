@@ -58,6 +58,30 @@ assert len(ids) == 2 and all(len(i) == 32 for i in ids), ids    # a fresh random
 H.broken = set()
 assert [n for n, _ in d.smoke(URL, tries=1, skip=("/api/tts/status",))] == ["page loads", "save round trip", "D1 bound"]
 print("ok smoke")
+# #2675: reasons, 90 s of retries, no sleep when healthy
+_rs, _rq = d.time.sleep, d._req
+slept = []; d.time.sleep = slept.append
+H.broken = set(); d.smoke(URL); assert slept == [], slept                    # healthy: no wait
+H.broken = {"page"}; why = {}; res = dict(d.smoke(URL, why=why)); assert res["page loads"] is False
+assert sum(slept) >= 90, sum(slept)                                           # a broken check retries for at least 90 s
+assert why["page loads"] == "HTTP 404" and "D1 bound" not in why, why
+H.broken = set()
+seq = iter([404] * 8 + [200])                                                # slow new URL: 404 for longer than the old 5 tries, then ok
+_page_orig = d._page
+d._page = lambda b: next(seq) == 200
+slept.clear(); assert dict(d.smoke(URL))["page loads"] is True and len(slept) == 8; d._page = _page_orig
+def _seq_req(codes):
+    it = iter(codes)
+    def f(m, u, b=None):
+        c = next(it)
+        if c == "refused": d.LAST[0] = "ConnectionRefusedError"; raise ConnectionRefusedError("secret-body-xyz")
+        d.LAST[0] = f"HTTP {c}"; return c, "secret-body-xyz"
+    return f
+for codes, want in (([404] * 3, "HTTP 404"), ([500] * 3, "HTTP 500"), (["refused"] * 3, "ConnectionRefusedError")):
+    d._req = _seq_req(codes); why = {}; d.smoke(URL, tries=3, wait=0, skip=("save round trip", "D1 bound", "/api/tts/status"), why=why)
+    assert why == {"page loads": want}, (why, want)
+d._req = _rq; d.time.sleep = _rs
+print("ok smoke reasons")
 
 # main: writes the step summary + outputs, exit code 1 on a failed deploy or a failed smoke
 tmp = tempfile.mkdtemp(); log = os.path.join(tmp, "deploy.log"); summ = os.path.join(tmp, "summary.md"); outp = os.path.join(tmp, "out")
@@ -72,7 +96,8 @@ assert d.main(["report", log]) == 1 and "ok=false" in open(outp).read()
 # forced failure (D1 not bound on the live site): exit 1 -> the deploy job fails (GitHub deployment = failed, dashboard deploy event ok=false)
 # and the `deploy` commit status = failure (#815: the watchdog opens/comments the P0 issue "Deploy failed" in INFRA)
 H.broken = {"d1"}; open(outp, "w").close()
-assert d.main(["smoke", URL]) == 1 and "smoke=false" in open(outp).read() and "FAILED: D1 bound" in open(summ).read()
+assert d.main(["smoke", URL]) == 1 and "smoke=false" in open(outp).read() and "FAILED: D1 bound (last try:" in open(summ).read()
+assert "secret" not in open(summ).read()
 H.broken = set()
 wf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", "deploy.yml"), encoding="utf-8").read()
 assert "deploy_ci.py smoke \"${{ steps.report.outputs.url }}\" https://oren-game.pages.dev" in wf, "smoke must check the deployment URL and production"
@@ -351,6 +376,21 @@ test_tour_voice_check_waits_for_slow_clips()
 print('ok tour voice-question waits (#1540)')
 
 
+def test_tour_sound_button_waits_for_the_fade():
+    """#3020: the music-off step waits for the fade (slow runner), and music that keeps playing (gain stays high) still fails."""
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), 'tour.js'), encoding='utf-8').read()
+    v = src[src.index("check('sound-button'"):src.index("check('story'")]
+    assert "null, 30000)) return 'music did not stop" in v
+    assert 'gain.value < 0.02, null, 30000)' in v   # the fade has 30 s; #3020 again: the gain settled at 0.0054 (above 0.005) on 3 deploys, so the "off" limit is 0.02
+    assert 'gain.value < 0.005' not in v
+    # real music is never that low: MV .45, ducked while speaking .45*.35 = .16 (core.html)
+
+
+test_tour_sound_button_waits_for_the_fade()
+print('ok tour sound-button waits for the fade (#3020)')
+
+
 # ---- #1682: pr-N branch previews use their OWN database + KV, never the live family save / play log ----
 BR = dict(env, DEPLOY_BRANCH="pr-5", PAGES_PROJECT="oren-game")          # a branch preview of the production Pages project (no PREVIEW=1)
 assert d.branch_mode(BR) and not d.branch_mode(dict(BR, DEPLOY_BRANCH="main")) and not d.branch_mode(dict(BR, DEPLOY_BRANCH="")) \
@@ -379,13 +419,20 @@ def cfg(pdb, pkv, vdb, vkv):
 assert d.preview_bound(cfg("id1", "kvprod", "idB", "kvB").get("deployment_configs"))[0]
 for bad_cfg in (cfg("id1", "kvprod", "id1", "kvB"), cfg("id1", "kvprod", "idB", "kvprod"), cfg("id1", "kvprod", "", "kvB"), cfg("id1", "kvprod", "idB", "")):
     ok_, line = d.preview_bound(bad_cfg["deployment_configs"]); assert not ok_ and "id1" not in line and "kvprod" not in line, (bad_cfg, line)
-os.environ.update(BR); os.environ.pop("PREVIEW", None)
+os.environ.update(BR); os.environ.pop("PREVIEW", None); os.environ["PREVIEWGUARD_WAIT"] = "0"   # a refusal is final at once in the test
 CF["projects"] = {"oren-game": cfg("id1", "kvprod", "idB", "kvB")}; assert d.main(["previewguard"]) == 0
+# #2268: a config read half-written (another PR's preview PATCHing at the same moment) is read again; it passes once it is right
+_reads = [cfg("id1", "kvprod", "", "kvB"), cfg("id1", "kvprod", "idB", "kvB")]
+_real_cf, _sleep = d._cf, d.time.sleep
+d._cf = lambda path, tok, *a, **k: {"result": _reads.pop(0) if len(_reads) > 1 else _reads[0]}; d.time.sleep = lambda s: None
+assert d.previewguard({"PREVIEWGUARD_WAIT": "10"})[0] and not _reads[1:]
+_reads[:] = [cfg("id1", "kvprod", "", "kvB")]; assert d.previewguard({"PREVIEWGUARD_WAIT": "0"})[0] is False   # never right: still refused
+d._cf, d.time.sleep = _real_cf, _sleep
 CF["projects"] = {"oren-game": cfg("id1", "kvprod", "id1", "kvprod")}; assert d.main(["previewguard"]) == 1          # preview bound to production: refused
 CF["projects"] = {}; assert d.main(["previewguard"]) == 1                                                            # unreadable / empty: refused (never deploys on a guess)
 for k in BR:
     if k not in env: os.environ.pop(k, None)
-os.environ.pop("DEPLOY_BRANCH", None)
+os.environ.pop("DEPLOY_BRANCH", None); os.environ.pop("PREVIEWGUARD_WAIT", None)
 # deploy.sh: a branch preview always binds its own database, and the guard runs right before the deployment
 dsh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")).read()
 assert "previewguard" in dsh and dsh.index("previewguard") < dsh.index("/pages/projects/$PROJECT/deployments"), "deploy.sh: the preview guard runs before the deployment"

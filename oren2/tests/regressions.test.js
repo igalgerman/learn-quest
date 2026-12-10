@@ -210,8 +210,8 @@ const { chromium } = require('playwright');
           const q = window.__quiz; const c = q && q.wrap.isConnected && q.wrap.querySelector('.chs'); if (c && c.children[q.ans] && !c.children[q.ans].disabled) c.children[q.ans].click(); return false; }, id);
         await L.sleep(120);
       }
-      const sv = await p.evaluate(id => ({ s: (window.TAL.S().tl[id] || {}).s | 0, m2: (window.TAL.S().m2 || {}).rhy, en: window.OREN.save.en2 ? Object.keys(window.OREN.save.en2.i || {}).length : 0 }), id);
-      ok('#555 a ' + id + ' round ends on the end screen, stars and progress saved', end && sv.s > 0 && (id === 'eng-abc' ? sv.en > 0 : sv.m2 >= 1), JSON.stringify(Object.assign({ end }, sv)));
+      const sv = await p.evaluate(id => ({ s: (window.TAL.S().tl[id] || {}).s | 0, n: (window.TAL.S().tl[id] || {}).n | 0, m2: (window.TAL.S().m2 || {}).rhy, en: window.OREN.save.en2 ? Object.keys(window.OREN.save.en2.i || {}).length : 0 }), id);
+      ok('#555 a ' + id + ' round ends on the end screen, stars and progress saved', end && sv.s > 0 && (id === 'eng-abc' ? sv.en > 0 : sv.m2 >= 1 && sv.n >= 1), JSON.stringify(Object.assign({ end }, sv)));
     }
     await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.__lessons = true; });
     // #59: journey levels are short too; the place-value split (num-pv2, 42 = 40 + 2) is 5 questions a level, not 5 + 6 + 8
@@ -345,6 +345,16 @@ const { chromium } = require('playwright');
       const seen = !!O.save.story[W.id + '-out']; O.showWorld(W); return { first, again, seen, after: dlg() }; });
     ok('#1038 outro replays on the next world visit until it was seen, then stays closed', r.first && r.again && r.seen && !r.after, JSON.stringify(r));
     ok('no page errors (outro replay)', !errs.length, errs.join(' | '));
+    // #2854: the final world's outro replay ends like the normal one (champion line, then the final screen)
+    {
+      const r2 = await p.evaluate(async () => { const O = window.OREN, W = O.WORLDS[O.WORLDS.length - 1], dlg = () => !document.querySelector('#dlg').hidden;
+        W.levels.forEach(l => { O.save.s[l.id] = 3; }); O.save.story[W.id + '-in'] = 1; delete O.save.story[W.id + '-out'];
+        O.showWorld(W); let last = ''; for (let i = 0; i < 20 && dlg(); i++) { last = document.querySelector('#dlg').textContent; document.querySelector('#dNext').click(); }
+        return { last, fin: !document.querySelector('#sFinal').hidden }; });
+      ok('#2854 final-world outro replay ends with the champion line and the final screen', r2.last.includes('אַלּוּף') && r2.fin, JSON.stringify(r2));
+      const g = await p.evaluate(() => window.STORYMIX.goalSay());
+      ok('#2854 the goal says the party is on the ship', g === 'בַּסּוֹף יֵשׁ מְסִבָּה עַל הַסְּפִינָה!', g);
+    }
     await ctx.close();
   }
   await b.close();

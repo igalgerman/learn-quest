@@ -158,7 +158,8 @@ svg.px{shape-rendering:crispEdges;display:block}
 
 /* STORY dialog */
 .dlg{position:absolute;inset:0;z-index:7;display:flex;align-items:flex-end;justify-content:center;padding:20px var(--gut-r) 50px var(--gut);background:rgba(20,25,40,.45);animation:fadein .3s}
-body:has(#dlg:not([hidden])) .hud{z-index:8}/* #356: back/home stay visible above a story dialog */
+body:has(#dlg:not([hidden])) .hud{z-index:8}
+body:has(#ov:not([hidden])) .hud{z-index:8}/* #2794 back/home stay tappable over a result card *//* #356: back/home stay visible above a story dialog */
 .dbox{position:relative;display:flex;align-items:flex-end;gap:18px;width:min(900px,100%);background:var(--paper);padding:18px 22px;box-shadow:0 0 0 6px var(--ink),0 12px 0 6px rgba(0,0,0,.25)}
 .dbox .who{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px}
 .dbox .who .sp svg{width:110px}
@@ -526,7 +527,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
 <div id="app" data-w="meadow">
   <canvas id="bg" aria-hidden="true"></canvas>
   <header class="hud" id="hud" hidden>
-    <div class="hud-side"><button class="ibtn" id="btnBack" aria-label="חזרה"></button><button class="ibtn" id="btnFwd" aria-label="הָלְאָה" style="visibility:hidden"></button><button class="ibtn" id="btnPause" aria-label="עֲצִירָה" hidden></button></div>
+    <div class="hud-side"><button class="ibtn" id="btnBack" aria-label="חזרה"></button><button class="ibtn" id="btnFwd" aria-label="הלאה" style="visibility:hidden"></button><button class="ibtn" id="btnPause" aria-label="עצירה" hidden></button></div>
     <div class="hud-mid" id="hudMid"></div>
     <div class="hud-side end"><div class="gemc" id="gemc"></div><button class="ibtn" id="btnSay" aria-label="הקראה"></button><button class="ibtn" id="btnMusic" aria-label="מוזיקה"></button></div>
   </header>
@@ -1145,7 +1146,7 @@ const GUARD={turtle:SPR.turtle,owl:SPR.owl,dwarf:SPR.dwarf,eagle:SPR.eagle,whale
 
 /* ---------- storage: browser + private cloud copy ---------- */
 const KEY='oren4-v1';
-const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
+const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
 let save=blank();
 function migrateOld(o){if(!o||!o.s)return;const mapB={'add-16':'add-boss','sub-15':'sub-boss','mul-15':'mul-boss','div-13':'div-boss','word-10':'word-boss','fin-0':'fin-boss'};
   for(const [k,v] of Object.entries(o.s)){if(mapB[k]){save.s[mapB[k]]=Math.max(save.s[mapB[k]]|0,v|0);continue;}if(ALLU.find(u=>u.id===k&&!u.boss))for(const j of [0,1,2])save.s[k+'-'+j]=Math.max(save.s[k+'-'+j]|0,v|0);}
@@ -1173,15 +1174,19 @@ let cloud={ref:null,busy:false,dirty:false,timer:0};
 function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a change made in memory and not saved yet (addGems per answer, before the end-of-mission persist) is stamped before the other copy is compared with it */
   for(const [k,v] of Object.entries(o.s||{}))if((v|0)>(save.s[k]|0))save.s[k]=v|0;
   for(const [k,v] of Object.entries(o.m||{}))save.m[k]=(save.m[k]|0)|(v|0);
-  for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;
+  for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;if(o.met&&typeof o.met==='object'){if(!save.met||typeof save.met!=='object')save.met={};for(const k of Object.keys(o.met))save.met[k]=1;}/* #3191 the families he has met (an introduction plays once): both devices' marks, never one replacing the other */
   const keys=new Set(save.rq.map(x=>qkey(x.q)));for(const x of (o.rq||[]))if(x&&x.q&&!keys.has(qkey(x.q))){save.rq.push(x);keys.add(qkey(x.q));}save.rq=save.rq.slice(-60);
   save.days=[...new Set([...(save.days||[]),...(o.days||[])])].sort().slice(-400);
   for(const k of ['ans','ok','trains'])save[k]=Math.max(save[k]|0,o[k]|0);
   for(const [k,v] of Object.entries(o.sp||{}))save.sp[k]=Math.max(save.sp[k]|0,v|0);
   for(const k of Object.keys(o.owned||{}))save.owned[k]=1;
   if(o.av&&typeof o.av==='object'&&(+o.avT||0)>(+save.avT||0)){save.av=Object.assign({},save.av,o.av);save.avT=+o.avT;}/* #662 the look syncs, newest change wins */
-  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
-  for(const m of ['code','wr','m2','cz'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(save[m][k]|0,v|0);}
+  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if((c.a|0)||(v.a|0)){const x=save.tl[k],big=(v.a|0)>(c.a|0)?v:c;x.a=big.a|0;x.w=big.w|0;/* #3180 answers and wrong ones stay together */}if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
+  /* #2382 the chess saved game (cz.rs): cz.rg counts the games finished or dropped by "new game"; a copy from a device that saw fewer of them is an old game and never comes back, a device behind drops its own; same count: the further copy (larger move count) wins */
+  const rsA=(save.cz||{}).rs,rsB=(o.cz||{}).rs,rgA=(save.cz||{}).rg|0,rgB=(o.cz||{}).rg|0,isRs=x=>!!x&&typeof x==='object';
+  const rsW=rgB>rgA?rsB:rgB<rgA?rsA:isRs(rsB)&&(!isRs(rsA)||(rsB.n|0)>(rsA.n|0))?rsB:rsA;
+  for(const m of ['code','wr','m2','cz'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};if(v&&typeof v==='object'){if(!save[m][k]||typeof save[m][k]!=='object')save[m][k]=JSON.parse(JSON.stringify(v));/* #2382 an object value is never a number: keep this device's copy, else take the other one */}else if(v==null||(save[m][k]&&typeof save[m][k]==='object'))continue;/* #3196 a null (or a number) never wipes this device's object/array value, e.g. m2.mine */else save[m][k]=Math.max(save[m][k]|0,v|0);}
+  if(save.cz){if(isRs(rsW))save.cz.rs=JSON.parse(JSON.stringify(rsW));else delete save.cz.rs;}
   if(o.en2&&window.ENGLISH2)window.ENGLISH2.merge(save,o);
   if(o.trio&&typeof o.trio==='object'){const a=save.trio=(save.trio&&typeof save.trio==='object')?save.trio:{};if(o.trio.met)a.met=1;if((o.trio.n|0)>(a.n|0))a.n=o.trio.n|0;if(o.trio.day===a.day){a.used=[...new Set([...(a.used||[]),...(o.trio.used||[])])];}}/* #1558 the first meeting is once, on every device */
   if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}
@@ -1190,16 +1195,19 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
   for(const [k,v] of Object.entries(o.st||{})){save.st=save.st||{};const c=save.st[k]||{a:0,o:0};save.st[k]={a:Math.max(c.a|0,v.a|0),o:Math.max(c.o|0,v.o|0)};}
-  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineShow=(save.set||{}).show;
+  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show;
   if(o.set&&(+o.setT||0)>(+save.setT||0)){save.set=o.set;save.setT=o.setT;lastSetJ=setJ();}
   /* #614: the parent's commands (set.pc) are a list, not one setting: both copies are joined by id. With the whole set newer-wins, a later
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
+  /* #2619 receipts: join both copies by id (furthest state wins), then the kid's device stamps what it took and uploads at once (a paused device may never save again) */
+  if(save.set){const was=setJ()===lastSetJ,j=rcptJoin(mineRc,(o.set||{}).rcpt),before=JSON.stringify(save.set.rcpt||{});if(Object.keys(j).length&&JSON.stringify(j)!==before)save.set.rcpt=j;
+    const st=kidHere()&&paRcpt(save.set,today(),Date.now(),save.pcA,save.pcU,save.pcE,save.pcN),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
   const pc=pcJoin(mine,(o.set||{}).pc);if(save.set&&pc.length&&JSON.stringify(pc)!==JSON.stringify(save.set.pc||[])){const took=setJ()===lastSetJ;save.set.pc=pc;if(clean||took)lastSetJ=setJ();}
   /* #679: what he showed (set.show) is a list too: joined by id, so a parent edit to set never drops it (and the answer r stays) */
   const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}}
   for(const x of (o.iss||[])){if(!x||!x.d||!x.k)continue;save.iss=save.iss||[];const e=save.iss.find(y=>y.d===x.d&&y.k===x.k);if(e)e.n=Math.max(e.n|0,x.n|0);else save.iss.push(x);}if(save.iss)save.iss=save.iss.sort((a,b)=>a.d<b.d?-1:1).slice(-30);
   for(const k of ['prof','last'])if(o[k]&&!save[k])save[k]=o[k];
-  for(const m of ['dom','rw','coach','cnt','tg','pcA','pcU','pk','pkx','hb'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(+save[m][k]||0,+v||0);}
+  for(const m of ['dom','rw','coach','cnt','tg','pcA','pcU','pcE','pcN','pk','pkx','hb'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(+save[m][k]||0,+v||0);}
   if(o.lrn&&window.LEARN&&window.LEARN.core)save.lrn=window.LEARN.core.merge(save.lrn,o.lrn);
   if(o.kn&&window.KNOW)save.kn=window.KNOW.core.merge(save.kn,o.kn);
   if(o.help&&typeof o.help==='object'){const hp=save.help=save.help||{items:{},tb:[],t:0};hp.items=hp.items||{};for(const [k,v] of Object.entries(o.help.items||{})){const c=hp.items[k];if(!c||(v.n|0)>(c.n|0)||((v.n|0)===(c.n|0)&&String(v.last||'')>String(c.last||'')))hp.items[k]=v;}
@@ -1228,13 +1236,17 @@ function mergeLoose(o){
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
-  s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
-  en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
+  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
+  en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
-  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union'};
+  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',bd:'local',/* #3190 the quests paid today: this device only *//* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
-function dailyFinished(a,b){const ids=new Set();for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i])ids.add(x);});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
-function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);if(i>=0)d.done[i]=1;d.q=d.q||[];if(!d.q.includes(x))d.q.push(x);});}
+function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: really finished; the rest only left fast */for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i]){ids.add(x);ids.fin.add(x);}});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
+function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;const fin=ids.fin||ids;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);d.q=d.q||[];
+  if(i>=0&&(fin.has(x)||x==='math'))d.done[i]=1;
+  else if(i>=0){/* #2708 left fast on the other device: swapped like quick() does locally, never a star for a mission he did not play */
+    if(!d.q.includes(x))d.q.push(x);const T=window.TAL;if(T&&T.pathPool&&T.fitPick){const alt=T.pathPool().filter(a=>!d.t.includes(a)&&!d.q.includes(a));if(alt.length)d.t[i]=T.fitPick(d.t.slice(0,i),alt);}}
+  if(!d.q.includes(x))d.q.push(x);});}
 /* #426: hats are gone; a hat bought earlier gives its gems back, once per hat (save.hb, synced like the other max-merged maps) */
 function hatsBack(){const P={helmet:20,crown:60,wizard:120};let g=0;for(const [k,v] of Object.entries(P))if(save.owned&&save.owned[k]&&!(save.hb&&save.hb[k])){save.hb=save.hb||{};save.hb[k]=1;g+=v;}
   if(g){save.gems=(save.gems|0)+g;save.t=Math.max((+save.t||0)+1,Date.now());}   /* the refund must beat a peer's newer save.t, or a merge could lose it */if(save.av&&save.av.hat)delete save.av.hat;return g;}
@@ -1248,6 +1260,36 @@ function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
+/*PA_RCPT*/
+/* #2619 device receipts for the parent's pause/resume (worker writes set.rcpt[id]={id,a,s:'sent',t}): the kid's device marks 'seen' when it takes the setting,
+   then 'applied' ONLY when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left to undo). Id, action, state and times only. */
+function paRcpt(set,day,now,pcA,pcU,pcE,pcN){const rc=set&&set.rcpt;if(!rc||typeof rc!=='object')return false;let ch=false;const ids=Object.keys(rc).sort((a,b)=>rc[a].t-rc[b].t);
+  for(const id of ids){const r=rc[id];if(!r||(r.s!=='sent'&&r.s!=='seen'))continue;
+    if(r.s==='sent'){r.s='seen';r.seen=now;ch=true;}
+    const later=ids.some(k=>rc[k].t>r.t&&rc[k].a==='resume_today'),lt=(set.lim||{}).today,
+      vis=r.a==='pause_today'?!!(lt&&lt.d===day&&(set.mcpPrev||later)):r.a==='pause_timed'?!!(lt&&lt.d===day&&((set.mcpPrev&&+(set.lim||{}).resume_at>0)||later))   /* #2840 a timed pause is visible while today's limit is the pause AND its resume time is set */:r.a==='resume_today'?!set.mcpPrev
+        /* #2806 the general Dot route: a plan / skip / topic command is visible once this device ran it (pcA); a grant when today's limit is that grant; a message or reminder once the device showed it (set.rem.ok); an undo when its own effect is visible */
+        :(r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now')?!!(r.c&&pcE&&pcE[r.c])   /* pcE = the device saw the effect (pcA only says it took the command; a no-op drop or a waiting skip is not an effect) */
+        :r.a==='grant_time'?!!(lt&&lt.at===r.g&&lt.d===day)
+        :(r.a==='send_message'||r.a==='send_reminder')?!!(set.rem&&set.rem.t===r.r&&set.rem.ok)
+        :r.a==='undo_action'?(r.k==='pc'?!!(r.c&&pcU&&pcU[r.c]):r.k==='pause'?!set.mcpPrev:r.k==='lim'?!(lt&&lt.at===r.g):false):false;
+    if(vis){r.s='applied';r.ap=now;ch=true;}
+    else if(pcN&&((r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now')&&r.c&&pcN[r.c]||r.a==='undo_action'&&r.k==='pc'&&r.cu&&pcN[r.cu])){r.s='failed';r.f=now;ch=true;}}   /* the device ran it and nothing happened: failed, like the model */
+  return ch;}
+/* #2840 a timed pause (set.lim.resume_at, ms) ends by itself on the kid's device: once the time has come the limit goes back to the exact earlier value (set.mcpPrev.v),
+   but only while today's limit is still that pause (a grant after it, which has `at`, stays). Returns true when it changed the settings (the caller bumps setT and uploads). */
+function paResume(set,day,now){const l=set&&set.lim;if(!l||typeof l!=='object'||!(+l.resume_at>0)||now<+l.resume_at)return false;
+  const pv=set.mcpPrev,lt=l.today;if(pv&&typeof pv==='object'&&pv.d===day&&lt&&lt.d===day&&!lt.at){l.today=pv.v;delete set.mcpPrev;}
+  delete l.resume_at;return true;}
+/* the receipt list is joined by id (like pcJoin/showJoin): the furthest state wins (sent < seen < applied) with its times, so a copy that has not seen the device's stamp never rolls it back */
+const PA_ORD={sent:0,seen:1,applied:2,failed:2};
+function rcptJoin(a,b){const m={};for(const src of [a,b])if(src&&typeof src==='object')for(const id of Object.keys(src)){const r=src[id];if(!r||typeof r!=='object')continue;const e=m[id];
+    if(!e||(PA_ORD[r.s]|0)>(PA_ORD[e.s]|0))m[id]=Object.assign({},e||{},r);else if(e&&r.s===e.s)m[id]=Object.assign({},r,e);}
+  const ids=Object.keys(m).sort((x,y)=>(+m[x].t||0)-(+m[y].t||0)).slice(-20),o={};ids.forEach(i=>{o[i]=m[i];});return o;}
+/*/PA_RCPT*/
+/* #2840 called every 2 s from the time-limit tick: when a timed pause is over, put the limit back, bump setT (so a stale copy of the settings, still paused, never wins) and upload at once. Works with no parent device open. */
+function paResumeNow(){if(kidSave||!save.set||!paResume(save.set,today(),Date.now()))return false;
+  save.setT=Math.max(Date.now(),(+save.setT||0)+1);lastSetJ=setJ();persist(true);try{famNow();}catch(e){}return true;}
 function pcJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i&&!m.has(c.i))m.set(c.i,c);return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-40);}
 /* problem log for the parent panel: one entry per kind per day with a count (synced with the family) */
 function logIssue(k,m){try{if(kidSave||window.__fast)return;const d=today();save.iss=save.iss||[];let e=save.iss.find(x=>x.d===d&&x.k===k);if(!e){e={d,k,n:0};save.iss.push(e);save.iss=save.iss.slice(-30);}e.n++;if(m)e.m=String(m).slice(0,200);try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}catch(e){}}/* local only: goes to the family save with the next normal save (no retry loops) */
@@ -1298,11 +1340,11 @@ function hereResume(){const r=HERE.boot;HERE.boot=null;if(!r||!r.id||kidSave)ret
 /* the pause button: one big "continue" button over the game; play time does not count; a reload comes back paused */
 const paused=()=>document.body.classList.contains('paused');
 /* #659 remote=1: the parent paused from the panel: the friend and no button (the parent resumes), nothing written to HERE */
-function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
+function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');ambSync();const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
   if(rm){document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.');return;}   /* #1528 a child who does not read yet hears why the game stopped */
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{sfx.pop(2);pauseOff();};o.firstChild.appendChild(b);document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע.');   /* #2242 the kid's own pause says its line once on open (a child who does not read yet), not in a loop; a reload while paused opens it again */
   const r=hereGet();if(r){r.pz=1;herePut(r);}setTimeout(()=>b.focus(),50);}
-function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
+function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');ambSync();const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
 function pzSync(){const b=$('#btnPause');if(!b)return;b.hidden=!(hereGet()&&ACTIVE_S.some(id=>{const x=$('#'+id);return x&&!x.hidden;}));document.body.classList.toggle('pzon',!b.hidden);}
 addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();if(e.key!=='Enter'&&e.key!==' ')e.preventDefault();},true);/* only the focused continue button gets Enter / Space */
 /* #348 event log: track(kind,data) records what the kid does as short events (ids and numbers, never text the kid typed). They wait in a
@@ -1325,13 +1367,13 @@ window.__buildCheck=buildCheck;
 /* #1455 an automated session (browser driven by a script: tour, tests, desktop checks; a PR preview; this PC) carries auto:1 on its session-start event; the play tools skip it unless asked for it */
 const isAuto=()=>!!(navigator.webdriver||window.__auto||/[?&]auto=1(&|$)/.test(location.search)||/^(localhost|127\.0\.0\.1|pr-\d+\.)/.test(location.hostname));
 const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0,act:Date.now(),hid:0};window.__EV=EV;
-try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));EV.drop+=Math.max(0,o.ev.length-EV.buf.length);}catch(e){}
+try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));EV.drop+=Math.max(0,o.ev.length-EV.buf.length)+(o.drop|0);EV.dm+=o.dm|0;/* #2774 drops and marked drops survive a page kill or reload */}catch(e){}
 /* #1072 the buffer never loses events silently: every event cut by the trim (new events or a failed send put back) is counted in EV.drop; a 'drp' marker
    {n:new drops,tot:all drops} rides at the front of the next batch (EV.dm = drops already marked), so the count reaches the server without a session-end event.
    A marker that is itself cut is not a drop: its n is un-marked and goes out again. */
 /* #1728 when the buffer is over EV.max (offline for long) the LOW-value kinds go first, oldest first: tier 0 = tap, au, clip and other noise, tier 1 = the rest, tier 2 (cut last) = answers,
    missions and their ends, errors, session start/end, the drop marker. */
-const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','err','cerr','ss','se','drp','path','pathend','timeup','pmark']);
+const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','tyopen','tystart','tyfin','err','cerr','ss','se','drp','path','pathend','timeup','pmark']);
 const evTier=k=>EV_T0.has(k)?0:EV_T2.has(k)?2:1;
 function evCut(e){if(e.k==='drp')EV.dm=Math.max(0,EV.dm-(e.n|0));else EV.drop++;}
 function evTrim(){let x=EV.buf.length-EV.max;if(x<=0)return;for(let t=0;t<3&&x>0;t++){const keep=[];for(const e of EV.buf){if(x>0&&evTier(e.k)===t){evCut(e);x--;}else keep.push(e);}EV.buf=keep;}}
@@ -1358,7 +1400,11 @@ EV.pzAcc=0;EV.pzT=0;EV.qPz=0;const evPz=()=>EV.pzAcc+(EV.pzT?Date.now()-EV.pzT:0
 function evQ(key,d){EV.q=evHash(key);EV.qOpen=1;EV.qS=EV.s;EV.qT=Date.now();EV.qPz=evPz();EV.fiQ=EV.q;track('q',Object.assign({q:EV.q},d));}
 /* #436: a tap in the first 400 ms of a new question is ignored, so a double tap from the last question cannot answer this one */
 function tapTooSoon(){return !!EV.qT&&Date.now()-EV.qT<D(400);}
-function evAns(ok,d){if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
+/* #3180 the one place that counts a real attempt of a mission (d.m): a = answers, w = wrong ones, into save.tl[m].
+   Every wrong answer counts (round games pass their error count as tr, so a miss can come with tr>0); a RIGHT answer counts only on a first try (tr 0 or no tr).
+   The help ladder's answer step is marked hp:1 and never counts; Back and "not now" (skip) never call evAns. So none of them lowers a topic's rank. */
+function tlAttempt(ok,d){try{const m=d&&d.m;if(!m||typeof m!=='string'||d.hp||(ok&&(d.tr|0)>0))return;const t=save.tl=save.tl||{},c=t[m]||(t[m]={s:0,n:0,b:0});c.a=(c.a|0)+1;if(!ok)c.w=(c.w|0)+1;}catch(e){}}
+function evAns(ok,d){tlAttempt(ok,d);if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
 /* #2306 one outcome per sync attempt (sa = what+number): fail (with the HTTP status) or ok (the recovery after failed ones); the same attempt is never logged twice */
 const EV_SO=new Set();function evSyncOut(what,n,ok,st){const sa=what+n;if(EV_SO.has(sa))return;EV_SO.add(sa);if(EV_SO.size>100)EV_SO.clear();track('sout',Object.assign({sa,out:ok?'ok':'fail',n},st?{st}:{}));}
 /* #2306 a coaching prompt: logged when it is shown (what = its kind), no delay, no wait */
@@ -1367,7 +1413,7 @@ function evStKeep(){try{localStorage.setItem('oren4-evst',JSON.stringify({sid:EV
 /* #1073 a page that ends with no page-hide (killed tab, crash, power) leaves no session end: this heartbeat (session, last mission, events so far, time) is kept every minute and after each send; the next load that finds one with no end flag logs it as a 'lost' row (ago = seconds since the page last showed life) */
 /* #1073 review: the end flag is sticky (EV.ended): pagehide sets it, and the sends that follow (evFlush('hide') -> evKeep -> evLive) keep writing end:1 instead of a fresh heartbeat; a page restored from bfcache (pageshow persisted) lives on and clears it */
 function evLive(end){if(end)EV.ended=1;try{localStorage.setItem('oren4-evlive',JSON.stringify(EV.ended?{sid:EV.sid,end:1}:{sid:EV.sid,t:Date.now(),n:EV.n,m:EV.m}));}catch(x){}}
-function evKeep(){evLive();try{if(EV.buf.length)localStorage.setItem(EV.k,JSON.stringify({sid:EV.sid,ev:EV.buf}));else localStorage.removeItem(EV.k);}catch(x){}}
+function evKeep(){evLive();try{if(EV.buf.length||EV.drop>EV.dm)localStorage.setItem(EV.k,JSON.stringify({sid:EV.sid,ev:EV.buf,drop:EV.drop,dm:EV.dm}));else localStorage.removeItem(EV.k);}catch(x){}}
 /* #1602 the sender. Every send's outcome is counted (EV.st: ok, 4xx, 5xx, aborted, network error, biggest/last size, screenshots sent/dropped, beacons, no family id) and the
    totals ride as a 'snd' event at the front of the next batch and in the session-end event, so a loss shows up in the log itself. Events never carry screenshots: they go
    alone, one per request, after the events they belong to landed; one that fails twice is dropped and counted. The session start goes alone right after load, retried until it
@@ -1384,8 +1430,14 @@ function evPost(o){let ab=0,tm=0;const st=EV.st;try{const body=JSON.stringify(o)
 const evStat=()=>Object.assign({},EV.st);
 /* #1073 save sync leaves one short row per result: op pull|up, r ok|nf|fail, st = HTTP status (0 = no answer), pre:1 = the read made before an upload, rev:1 = the upload after the crossed-upload check (#1433), pc:1 = the page was closing or hidden (not a real outage) */
 const evHid=()=>{try{return document.visibilityState==='hidden';}catch(e){return false;}};
-function fsLog(op,r,st,pre){track('fs',Object.assign({op,r,st:st|0},pre?{pre:1}:{},FAM.rev&&op==='up'?{rev:1}:{},evHid()?{pc:1}:{}));}
-function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop},isAuto()?{bot:1}:{}));/* #1736 markers carry bot:1 too (#1604) */EV.dm=EV.drop;n++;}
+/* #3124 quiet tab: after FAM_QUIET ms with no tap or key the family pull slows to FAM_SLOW and a good pull is not logged; the first tap pulls at once */
+const FAM_QUIET=30*60000,FAM_SLOW=10*60000;let famAct=Date.now(),famLastPull=0;
+const famQuiet=()=>Date.now()-famAct>(window.__famQuiet!=null?window.__famQuiet:FAM_QUIET);
+function famActive(){const was=famQuiet();famAct=Date.now();if(was)famPull();}
+addEventListener('pointerdown',famActive,true);addEventListener('keydown',famActive,true);
+function famTick(){if(famQuiet()&&Date.now()-famLastPull<(window.__famSlow!=null?window.__famSlow:FAM_SLOW))return;famPull();}
+function fsLog(op,r,st,pre){if(op==='pull'&&r==='ok'&&famQuiet())return;track('fs',Object.assign({op,r,st:st|0},pre?{pre:1}:{},FAM.rev&&op==='up'?{rev:1}:{},evHid()?{pc:1}:{}));}
+function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift(Object.assign({i:++EV.n/* #2774 the marker takes one EV.cap slot (harmless: the cap is only a runaway guard) */,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop},isAuto()?{bot:1}:{}));/* #1736 markers carry bot:1 too (#1604) */EV.dm=EV.drop;n++;}
   if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat(),isAuto()?{bot:1}:{}));n++;}return n;}
 function evStart(){try{if(EV.ssOk||EV.ssB||FAM.need)return;/* #1614 not taken: started again when the page is shown again */const e=EV.ssE;if(!e||EV.buf.indexOf(e)<0){EV.ssOk=1;return;}
   const later=()=>setTimeout(evStart,Math.min(30000,(window.__ssWait||2000)*Math.pow(2,Math.min(EV.ssN,5))));
@@ -1402,7 +1454,7 @@ function evFlush(why){try{const fam=evFam();if(kidSave||FAM.need)return;if(!fam)
   if(hide){let n=Math.min(EV.buf.length,200+nm),o=mk(n,1);if(!o.ev.length){evKeep();return;}/* only what no beacon carried yet: the visibility change and the page hide come together */
     while(n>1&&JSON.stringify(o).length>58000){n=n>>1;o=mk(n,1);}
     let sent=false;try{sent=!!(navigator.sendBeacon&&navigator.sendBeacon(evBase()+'/api/log',new Blob([JSON.stringify(o)],{type:'application/json'})));}catch(x){}
-    for(const e of o.ev)EV.bset.add(e);if(sent)EV.st.bcn++;else EV.st.net++;EV.stV++;evKeep();return;}/* the events stay: a later send (dup:1) or load confirms them */
+    for(const e of o.ev)EV.bset.add(e);if(sent)EV.st.bcn++;else{EV.st.net++;EV.fail++;/* #3223 a refused beacon counts as a failed send, like a failed post */}EV.stV++;evKeep();return;}/* the events stay: a later send (dup:1) or load confirms them */
   const o=mk((EV.bn||200)+nm),ev=EV.buf.splice(0,o.ev.length);EV.busy=1;
   evPost(o).then(ok=>{EV.busy=0;if(ok){EV.bn=EV.bn&&EV.bn<100?EV.bn*2:0;/* #1728 after a hunt for a refused event the batch size grows back (doubling) */for(const e of ev)if(!e.osid&&e.i>EV.landed)EV.landed=e.i;evKeep();evShots();if(EV.buf.length>=200||(EV.bn&&EV.buf.length))setTimeout(()=>evFlush('sync'),0);/* #1728 a backlog goes out in a row, not one batch a minute */}
     else{EV.fail++;if(o.maybe)for(const e of ev)EV.bset.add(e);
@@ -1478,7 +1530,9 @@ function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=docum
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
 function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
   return fetch(url,Object.assign({},o,c?{signal:c.signal}:{})).finally(()=>clearTimeout(tm));}
-const FAMILY='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
+/* #3133 test-only switch: a browser profile that holds 'oren4-testsave' (a 32-hex test id) syncs that TEST save instead of the family save, but only on localhost or a pr-<n> preview host.
+   The family site ignores the flag (it is not read from the page address either), so the family save is never read or written by a test profile. */
+const FAMILY=(()=>{try{const h=location.hostname,t=localStorage.getItem('oren4-testsave');if(/^[a-f0-9]{32}$/.test(t||'')&&(h==='localhost'||h==='127.0.0.1'||/^pr-\d+\.oren-game\.pages\.dev$/.test(h)))return t;}catch(e){}return 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';})();
 /* #1614 family devices: the site says whether this device is connected (x-fam-dev) and refuses the family save to a device that is not
    connected once the parent switched that on (401). Then this device keeps playing from its own copy, quietly: no retries, no problem
    record, nothing on the kid's screens; the parent panel says so (OREN.famNeed). Sync starts again when the page is shown again. */
@@ -1491,7 +1545,7 @@ function famNeed(){FAM.need=1;if(famNeed.on)return;famNeed.on=1;document.addEven
 const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
-function oldFamId(){let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
 function famRef(id){const url='/api/save/'+id;return {
   get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
@@ -1508,6 +1562,7 @@ function famRef(id){const url='/api/save/'+id;return {
    uploaded again (a newer setT is the other device's: the normal pull takes it). #1613: the same for every field with a change stamp (gems...): a field whose stamp in
    the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
    device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
+/* #3135 every successful PUT re-arms this timer (clearTimeout first), so a busy skip is safe: the last upload always gets its check and the loop converges */
 function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&FT.some(k=>(+u[k]||0)>ftOf(j,k)))){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
@@ -1536,7 +1591,7 @@ async function famNow(){if(!FAM.on||kidSave)return;cloud.dirty=true;cloud.next=0
 /* #683: a merge from the family copy (a pull, or the merge before an upload) changed memory only; the browser copy is written too, so a delete
    on another device (the words from his life) leaves nothing behind here. Not in the parent's sandbox (save is the sandbox copy then). */
 function famKeep(){if(kidSave)return;lsPut(KEY,JSON.stringify(save));}
-async function famPull(){if(!FAM.on||kidSave||FAM.need)return;try{const snap=await cloud.ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;const before=JSON.stringify([save.set,save.gems,save.time]);mergeIn(snap.data());updateGems();if(before!==JSON.stringify([save.set,save.gems,save.time])){famKeep();emit('synced');}}}catch(e){}}
+async function famPull(){if(!FAM.on||kidSave||FAM.need)return;famLastPull=Date.now();try{const snap=await cloud.ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;const before=JSON.stringify([save.set,save.gems,save.time]);mergeIn(snap.data());updateGems();if(before!==JSON.stringify([save.set,save.gems,save.time])){famKeep();emit('synced');}}}catch(e){}}
 async function cloudInit(){
   if(cloudInit.busy)return;cloudInit.busy=1;/* #1608: one run at a time (the 'online' event can fire while a retry timer waits) */
   try{for(let i=0;i<40&&!window.__site&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));
@@ -1545,8 +1600,8 @@ async function cloudInit(){
       if(cloudInit.n&&!cloudInit.lg){cloudInit.lg=1;evSyncOut('famread',cloudInit.n+1,1);track('famretry',{n:cloudInit.n,ok:1});}/* #1927 the first read that worked after failed ones */const old=oldFamId();let moved=!old;if(old)try{const os=await famRef(old).get();if(os.exists)mergeIn(os.data());moved=true;}catch(e){}
       cloud.ref=ref;FAM.on=true;try{localStorage.setItem(KEY,JSON.stringify(save));if(!old)localStorage.setItem('oren4-family',FAMILY);/* #1614 merged with the family copy: synced from now on */}catch(e){}cloud.dirty=true;FAM.force=true;await cloudFlush();FAM.force=false;
       if(moved&&!cloud.dirty)try{localStorage.setItem('oren4-family',FAMILY);}catch(e){}
-      setInterval(famPull,60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});addEventListener('pagehide',()=>{ftStamp();famKeep();if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});/* #1613 closing the tab: the last change is in the browser copy (famKeep). The upload here is a GET then a PUT and rarely finishes once the page unloads; the real guarantee is the next visit, which pulls first and then uploads the kept change (its field stamp is newer, so an older value never wins) */
-      document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')famPull();else if(cloud.dirty){/* #1038: hiding the tab during a backoff skips the flush (cloud.next is reset, but a failed send waits for the next retry); the data is safe in localStorage and is sent later */FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});
+      setInterval(famTick,window.__famTick||60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});addEventListener('pagehide',()=>{ftStamp();famKeep();if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});/* #1613 closing the tab: the last change is in the browser copy (famKeep). The upload here is a GET then a PUT and rarely finishes once the page unloads; the real guarantee is the next visit, which pulls first and then uploads the kept change (its field stamp is newer, so an older value never wins) */
+      document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')famPull();else if(cloud.dirty){/* #1038: hiding the tab during a backoff must not wait for it: cloud.next is reset and a flush is forced now (the data is also safe in localStorage) */FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});
       updateGems();emit('synced');return;}const db=await window.claude.use('db');const user=await window.claude.use('user');if(!db||!user)return;
     const id=await user.id();if(!id)return;const base='data/users/'+id+'/';const ref=db.doc(base+'progress4');
     const snap=await ref.get();if(snap.exists)mergeIn(snap.data());else{const old=await db.doc(base+'progress').get();if(old.exists)migrateOld(old.data());}
@@ -1621,7 +1676,7 @@ const RAW={
 };
 const sfx={};for(const k of Object.keys(RAW))sfx[k]=(...a)=>{if((save.snd|0)<1||!audio())return;try{RAW[k](...a);}catch(e){}};
 /* #1007 a right answer = a small "pop" in every activity (all of them play sfx.ok): a short confetti burst where the kid tapped (unless the activity bursts itself), a light vibration,
-   and a note that rises with each right answer in a row; sfx.no or a new screen starts again. Plain confirmations (parent panel, starting a step) use sfx.yes. Nothing waits for it. */
+   and a note that rises with each right answer in a row; sfx.no or a new screen starts again (#3223: an activity that skips sfx.no on a miss keeps the note until the next screen; accepted). Plain confirmations (parent panel, starting a step) use sfx.yes. Nothing waits for it. */
 const POP={n:0,streak:0,conf:0,vib:0,note:0};window.__pop=POP;
 let popAt={x:-1,y:0,t:0},lastBurst=0;
 addEventListener('pointerdown',e=>{popAt={x:e.clientX,y:e.clientY,t:Date.now()};},true);
@@ -1679,7 +1734,9 @@ const AMBS={/* each returns the gap (s) to the next sound */
   drip(t,b){const f=rnd2(1100,1600);tone(f,t,.09,{type:'sine',vol:.05,slide:f*.55,at:.004,rel:.05,bus:b});return rnd2(2,4.5);},
   hum(t,b){const d=rnd2(5,7);ambSwell(t,d,{f:240,f2:300,q:.8,vol:.12,bus:b});return d*.9;},
   tick(t,b){const k=Math.floor(t)%2;tone(k?1500:1900,t,.025,{type:'sine',vol:.03,at:.003,rel:.02,bus:b});return 1;}};
-function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden;amb.on=want;
+/* #3247 no ambience under the parent pause overlay or a full-screen lock (time is up, parent message, meal): the game says rest while the birds still chirp */
+const ambLocked=()=>paused()||document.body.classList.contains('tlocked')||!!document.querySelector('.tlock:not(.tyay),.hlock,.pzov');
+function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden&&!ambLocked();amb.on=want;
   if(A)A.ambBus.gain.setTargetAtTime(want?AMV:0,A.ctx.currentTime,want?.3:.1);
   if(want&&!amb.timer)amb.timer=setInterval(ambTick,250);if(!want&&amb.timer){clearInterval(amb.timer);amb.timer=0;}}
 function ambTick(){if(!A||!amb.on||!amb.kind)return;const c=A.ctx;if(!amb.bus||amb.bus.context!==c){amb.bus=c.createGain();amb.bus.connect(A.ambBus);amb.next=0;}
@@ -1805,10 +1862,11 @@ const useGoogle=lang=>(lang==='he'||lang==='en')&&GV.ok;
 /* #401: the server speaks at most 400 chars a request. A longer text is cut at sentence ends (else at a word) into parts
    of at most 400, spoken one after the other. pregen.js uses this same function, so every part's audio exists in advance. */
 /* #266 U+2063 (invisible separator) marks separate clips: an opening and then each choice, every one a fixed text that pregen makes in advance */
+/* #2793 whitespace is collapsed in short texts too: a runtime text with a double space gets a new audio key (0 of 215 static texts have one) */
 function ttsParts(s,max=400){s=String(s);if(s.includes('\u2063'))return s.split('\u2063').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).flatMap(x=>ttsParts(x,max));
   s=s.replace(/\s+/g,' ').trim();if(s.length<=max)return [s];
   const out=[];let cur='';const put=x=>{if(!cur)cur=x;else if(cur.length+1+x.length<=max)cur+=' '+x;else{out.push(cur);cur=x;}};
-  for(const sen of s.match(/[^.!?]+(?:[.!?]+|$)/g).map(x=>x.trim()).filter(Boolean)){
+  for(const sen of s.match(/.+?(?:[.!?]+(?=\s|$)|$)/g).map(x=>x.trim()).filter(Boolean)){/* a sentence ends at . ! ? followed by a space or the end: 3.5 stays whole, leading punctuation stays */
     if(sen.length<=max){put(sen);continue;}
     for(const w of sen.split(' ')){for(let i=0;i<w.length;i+=max)put(w.slice(i,i+max));}}
   if(cur)out.push(cur);return out;}
@@ -1826,33 +1884,35 @@ const CLIP={rep:{},last:null};window.__clip=CLIP;
 addEventListener('pointerdown',e=>{const b=e.target&&e.target.closest&&e.target.closest('button');
   if(b&&(b.id==='btnSay'||b.getAttribute('aria-label')==='הקראה'||b.querySelector('.say-ico')))MISS.clear();},true);
 /* #1715 one clip event per started clip: at its end, or cut:1 when hush / error / timeout / a newer line stops it (a.__c is cleared so it is sent once) */
-function clipLog(a,cut){const k=a&&a.__c;if(!k)return;a.__c=null;const o={sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep};if(cut){o.cut=1;if(CUTBY)o.by=CUTBY;}track('clip',o);}
-function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){clipLog(GV.audio,1);GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
-  const parts=ttsParts(en?plain(t):fullSpell(t,ownKeep(done.it))),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
-  const url=ttsUrl(parts[part],en,slow,done.it&&done.it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
+/* #2518 cut = 1 or the reason: 'screen'/'tap' (hush), 'newer' (the next line replaced it), 'old' (its screen is gone), 'fault' (audio error / timeout: the only real fault) */
+function clipLog(a,cut,by){const k=a&&a.__c;if(!k)return;a.__c=null;const o={sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep};if(cut){o.cut=1;if(by||CUTBY)o.by=by||CUTBY;}track('clip',o);}
+function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const it=done.it;const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){clipLog(GV.audio,1,'newer');GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
+  const parts=ttsParts(en?plain(t):fullSpell(t,ownKeep(it))),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
+  const url=ttsUrl(parts[part],en,slow,it&&it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
   const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
-    if(navigator.onLine===false){browserSay(t,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
-    if(why!=='blocked'){logIssue('voice',why+' (missing)');MISS.set(url,Date.now());}track('au',Object.assign({ev:'missing',src:'google',why,sn},o,sqTag(done.it)));vmMark(rp,lang,slow);
+    if(navigator.onLine===false){const rest=raw.length===parts.length?raw.slice(part).join(' '):t;/* #2793 the parts before this one already played: the browser voice reads only the rest */browserSay(rest,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
+    if(why!=='blocked'){logIssue('voice',why+' (missing)');MISS.set(url,Date.now());}track('au',Object.assign({ev:'missing',src:'google',why,sn},o,sqTag(it)));vmMark(rp,lang,slow);
     if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();};
   /* #635 a line still missing a minute ago is not asked for again by itself (it was 2 failed requests on every re-say): it lights up at once; a 🔊 tap tries again */
-  if(!again&&MISS.has(url)&&Date.now()-MISS.get(url)<MISS.ms){track('au',Object.assign({ev:'missing',src:'google',why:'known',sn},sqTag(done.it)));vmMark(rp,lang,slow);if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();return;}
+  if(!again&&MISS.has(url)&&Date.now()-MISS.get(url)<MISS.ms){track('au',Object.assign({ev:'missing',src:'google',why:'known',sn},sqTag(it)));vmMark(rp,lang,slow);if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();return;}
   const a=new Audio(url);GV.audio=a;let go=false;const t0=Date.now();if(!en&&readHelp().slow){try{a.defaultPlaybackRate=a.playbackRate=.8;}catch(e){}}/* #613 slow: the same recording, played at 0.8 */
-  const fall=why=>{clearTimeout(tm);duck(false);if(GV.audio!==a)return;if(sqOld(done.it))return drop();track('au',Object.assign({ev:'fail',src:'google',why,sn,ms:Date.now()-t0},sqTag(done.it)));clipLog(a,1);try{a.pause();}catch(e){}GV.audio=null;vo(0,a,1);
+  const fall=why=>{clearTimeout(tm);duck(false);if(GV.audio!==a)return;if(sqOld(it))return drop();track('au',Object.assign({ev:'fail',src:'google',why,sn,ms:Date.now()-t0},sqTag(it)));clipLog(a,1,'fault');try{a.pause();}catch(e){}GV.audio=null;vo(0,a,1);
     /* #635 the one retry is a fetch that also reads why the server had no audio (status + its reason: 404 not made, 429 budget, 502 Google),
        so the log tells a missing line from a slow one (#641 'http' event = its status). A timeout is not retried: a second 8 s wait was
        16 s of silence. Then the 🔊. */
     if(again||why==='blocked'||why==='timeout')return miss(why,{});
     logIssue('voice',why+' (retry)');track('retry',{what:'voice',why,bid:BUILD});/* #2353 the build id rides on the retry and its recovery (no kid data) */const tok={pause(){}};GV.audio=tok;const t1=Date.now();
-    const back=(st,sv)=>{if(st!==200)track('au',st==='type'?{ev:'http',src:'google',ct:String(sv||'').slice(0,40),sn}:{ev:'http',src:'google',st:typeof st==='number'?st:200,sn});/* a 200 that is not audio logs its content-type (ct), not a fake st 200 */if(GV.audio!==tok)return;GV.audio=null;if(sqOld(done.it))return done();
+    const back=(st,sv)=>{if(st!==200)track('au',st==='type'?{ev:'http',src:'google',ct:String(sv||'').slice(0,40),sn}:{ev:'http',src:'google',st:typeof st==='number'?st:200,sn});/* a 200 that is not audio logs its content-type (ct), not a fake st 200 */if(GV.audio!==tok)return;GV.audio=null;if(sqOld(it))return done();
       if(st===200){googleSay(t,lang,1,part,slow,done);return;}/* known cost: the retry fetch and then the fresh Audio below are two requests (a third if the first was uncached); the browser/site cache normally answers the Audio */miss(why,{st,sv:String(sv||'').slice(0,40),ms:Date.now()-t1});};
-    fetch(url).then(r=>{const ty=r.headers.get('content-type')||'';if(r.ok&&/audio/.test(ty))return back(200);
-      return r.text().then(x=>{let sv=x;try{const j=JSON.parse(x);sv=j.why||j.error||'';}catch(e){}back(r.ok?'type':r.status,r.ok?ty:sv);},()=>back(r.status,''));},()=>back(0,'network'));};
+    /* #3134 the probe is a HEAD (no audio body downloaded); only a failing answer is fetched again, because the server's reason (429/502 JSON) is in its body.
+       The first 'fail' event has the sentence id only; its status comes in the 'http' event of the retry (same sn) and the final 'missing' event (#3134) */
+    fetch(url,{method:'HEAD'}).then(r=>{const ty=r.headers.get('content-type')||'';if(r.ok&&/audio/.test(ty))return back(200);return fetch(url).then(r=>r.text().then(x=>{let sv=x;try{const j=JSON.parse(x);sv=j.why||j.error||'';}catch(e){}back(r.ok?'type':r.status,r.ok?ty:sv);},()=>back(r.status,'')),()=>back(0,'network'));},()=>back(0,'network'));};
   const tm=setTimeout(()=>{if(!go)fall('timeout');},GV.ms);/* the browser voice only after a retry and a long wait (#36) */
   /* #399 a slow fetch that arrives after the screen changed (or after hush) is not played: the line belongs to an old screen */
-  const stale=()=>GV.audio!==a||sqOld(done.it);const drop=()=>{clearTimeout(tm);if(a.__c)track('au',Object.assign({ev:'cut',why:'old',sn},sqTag(done.it)));clipLog(a,1);try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;vo(0,a,1);done();};
-  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);if(again&&!part)track('rec',{what:'voice',bid:BUILD});track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(done.it)));if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
-      CLIP.last={t:rp,sn,v:done.it&&done.it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{clipLog(a);if(GV.audio===a&&!last){track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});if(GV.audio===a)GV.audio=null;vo(0,a);done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
+  const stale=()=>GV.audio!==a||sqOld(it);const drop=()=>{clearTimeout(tm);if(a.__c)track('au',Object.assign({ev:'cut',why:'old',sn},sqTag(it)));clipLog(a,1,'old');try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;vo(0,a,1);done();};
+  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);if(again&&!part)track('rec',{what:'voice',bid:BUILD});if(!part)track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(it)));/* once per say (part 0), as voiceLog: long texts do not inflate the #348 voice share */if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
+      CLIP.last={t:rp,sn,v:it&&it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{clipLog(a);if(GV.audio===a&&!last){track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});if(GV.audio===a)GV.audio=null;vo(0,a);done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
   a.onerror=()=>fall(a.error&&a.error.code===4?'no-audio':'audio-error');/* 4: not audio, e.g. the server answered 429/502 (not made yet) */
   a.play().catch(e=>{if(e&&e.name==='NotAllowedError')auHint(true);fall(e&&e.name==='NotAllowedError'?'blocked':e&&e.name==='NotSupportedError'?'no-audio':'audio-error');});}
 /* #435 emit('vpart',text,audio) when each clip (part) of a Google sentence starts, with its text as given to say() (the audio tells the clip's length, #421); emit('vpart','') on hush().
@@ -1988,13 +2048,13 @@ const CELEB={MS:2000,calm:0,big:0,rain:0,chime:0};window.__celeb=CELEB;
 function celebrate(card,noChime){CELEB.calm++;duck(true);setTimeout(()=>duck(false),D(CELEB.MS));if(!noChime){CELEB.chime++;sfx.calm();}/* #1421 chapter end: the big celebration plays its own music */
   if(card){card.classList.remove('celeb');void card.offsetWidth;card.classList.add('celeb');clearTimeout(card._celT);card._celT=setTimeout(()=>card.classList.remove('celeb'),CELEB.MS);}}
 /* #1010 the small win (talents.js): the friend dances + a picture opens inside the result card; the math level, the daily training and the speed end use it too */
-const winHTML=()=>window.TAL&&TAL.winHTML?TAL.winHTML():'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
+const winHTML=(pi,noPic)=>window.TAL&&TAL.winHTML?TAL.winHTML(pi,noPic):'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
 function bigCelebration(){CELEB.big++;sfx.win();rain();}
 function tick(){const d=devicePixelRatio;cx.clearRect(0,0,cv.width,cv.height);parts=parts.filter(p=>p.life>0);parts.forEach(p=>{p.vy+=.25;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.life--;p.r+=.1;cx.save();cx.translate(p.x*d,p.y*d);cx.rotate(p.r);cx.globalAlpha=Math.min(1,p.life/30);cx.fillStyle=p.c;if(p.sp){const u=p.sz*d/3;cx.rotate(-p.r);cx.fillRect(-u/2,-u*1.5,u,u*3);cx.fillRect(-u*1.5,-u/2,u*3,u);}else cx.fillRect(-p.sz*d/2,-p.sz*d/2,p.sz*d,p.sz*d);cx.restore();});raf=parts.length?requestAnimationFrame(tick):0;}
-function floatText(el,text,cls){if(RM()||window.__fast||!el)return;const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
+function floatText(el,text,cls){if(RM()||window.__fast||!el)return;if(/^\+\d/.test(text)&&window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no '+n' for gems that are not paid */const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
 const center=el=>{const r=el.getBoundingClientRect(),c=cv.getBoundingClientRect();return [r.left+r.width/2-c.left,r.top+r.height/2-c.top];};
 function updateGems(bump){const g=$('#gemc');g.innerHTML=`${SPR.gem}<span>${save.gems|0}</span>`;if(bump){g.classList.remove('bump');void g.offsetWidth;g.classList.add('bump');}}
-function addGems(n,fromEl){save.gems=(save.gems|0)+n;track('gem',{n,tot:save.gems});/* #1073 */
+function addGems(n,fromEl){if(window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no grinding: a quest already paid today pays nothing more, per round or at the end */save.gems=(save.gems|0)+n;track('gem',{n,tot:save.gems});/* #1073 */
   if(fromEl&&!RM()&&!window.__fast&&!$('#hud').hidden){const a=app.getBoundingClientRect(),s=fromEl.getBoundingClientRect(),t=$('#gemc').getBoundingClientRect();
     for(let i=0;i<Math.min(n,5);i++){const g=h('div','gemfly',SPR.gem);g.style.left=(s.left+s.width/2-a.left-13+rand(-20,20))+'px';g.style.top=(s.top+s.height/2-a.top-13)+'px';app.appendChild(g);
       requestAnimationFrame(()=>requestAnimationFrame(()=>{g.style.transitionDelay=(i*70)+'ms';g.style.transform=`translate(${t.left-s.left-s.width/2+10-rand(-20,20)}px,${t.top-s.top-s.height/2}px) scale(.7)`;g.style.opacity='.3';}));
@@ -2012,9 +2072,9 @@ const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*8)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,400);}/* #1015 the one transition of a screen change is under half a second (last tile: 120 ms delay + 240 ms), never covers a tap (pointer-events none) and never touches the speech */
 let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
-function setScreen(id,w,back){{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+function setScreen(id,w,back){if(id!=='sTal'&&window.TAL&&TAL.endQ)TAL.endQ();/* #3190 outside the quest screens no quest is running */{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
-  if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
+  if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);cv.style.visibility=id==='sPar'?'hidden':'';/* #2845 no effects over the parent panel text */emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
 if(hatsBack())try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}
@@ -2053,6 +2113,8 @@ $('#btnStart').onclick=()=>{audio();musicStart();if(save.story.intro&&hereResume
 const SPK={mixer:()=>[SPR.mixer,'הַמְּבַלְבֵּל'],pet:()=>[PET().s(),PET().n],nar:()=>[SPR.book,'הַמְּסַפֵּר']};
 const INTRO=[['nar','בְּאֶרֶץ הַבְּלוֹקִים, כָּל הַמִּסְפָּרִים חָיוּ בְּשָׁלוֹם.'],['mixer','חַ-חַ-חַ! אֲנִי הַמְּבַלְבֵּל! בִּלְבַּלְתִּי אֶת כָּל הַמִּסְפָּרִים!'],['pet','{{KID_NAME_NIKUD}}! רַק אַתָּה יָכוֹל לְסַדֵּר אֶת הַמִּסְפָּרִים מֵחָדָשׁ.'],['pet','בְּכָל עוֹלָם מְחַכֶּה חָבֵר שֶׁצָּרִיךְ עֶזְרָה. אֲבָל קֹדֶם, בּוֹא נִבְנֶה אֶת הַגִּבּוֹר שֶׁלְּךָ!']];
 function graphemes(str){try{if(window.Intl&&Intl.Segmenter)return [...new Intl.Segmenter('he',{granularity:'grapheme'}).segment(str)].map(x=>x.segment);}catch(e){}return str.match(/[\s\S][\u0591-\u05C7]*/g)||[];}
+/* #2854 one outro for the first play and the replay; the last world adds the champion line */
+function outroPanels(Wd,fin){return Wd.outro.map(t=>[Wd.gd,t]).concat(fin?[['pet','{{KID_NAME_NIKUD}}, אַתָּה אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים!']]:[]);}
 function story(panels,done){const box=$('#dlg');let i=0,tw=0;
   const show=()=>{const [who,txt]=panels[i];const [spr,name]=(SPK[who]||(()=>[GUARD[who],(WORLDS.find(w=>w.gd===who)||{}).gname||'']))();
     const gs=graphemes(txt);const pitch=who==='mixer'?220:who==='pet'?660:who==='nar'?440:520+((who.charCodeAt(0)*7)%200);
@@ -2108,7 +2170,7 @@ let walkFrom=null;
 const KIND={learn:'לוֹמְדִים',game:'מִשְׂחָק',chal:'אֶתְגָּר',boss:'בּוֹס'};
 function showWorld(Wd){
   /* #1038: back during the end-of-world outro left it unseen (it is only marked seen when it ends): replay it on the next visit of the world */
-  {const bs=Wd.levels.find(l=>l.type==='boss');if(Wd.outro&&bs&&stars(bs.id)&&save.story[Wd.id+'-in']&&!save.story[Wd.id+'-out']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';story(Wd.outro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-out']=1;persist();showWorld(Wd);});return;}}
+  {const bs=Wd.levels.find(l=>l.type==='boss');if(Wd.outro&&bs&&stars(bs.id)&&save.story[Wd.id+'-in']&&!save.story[Wd.id+'-out']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';const fin=!!bs.u.final;story(outroPanels(Wd,fin),()=>{save.story[Wd.id+'-out']=1;persist();fin?showFinal():showWorld(Wd);});return;}}
   if(!save.story[Wd.id+'-in']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';story(Wd.intro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-in']=1;persist();showWorld(Wd);});return;}
   curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());walkFrom=null;
   const got=Wd.levels.reduce((s,l)=>s+stars(l.id),0);
@@ -2123,7 +2185,7 @@ function showWorld(Wd){
   const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>startLevel(cur);top.appendChild(go);s.appendChild(top);
   /* #1003: what the "my way" screen held, now one row under the continue button: kingdom, teacher, times table (and the daily training / the certificate once they exist) */
   const tb=h('div','topbar');const tool=(icon,label,fn)=>{const b=h('button','tool',`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
-  tool(SPR.tower,'הַמַּמְלָכָה',kingdom);
+  tool(SPR.tower,'הַמַּמְלָכָה',()=>kingdom(()=>showWorld(Wd)));/* #3166 back from the kingdom returns to this world screen, like the teacher and the times table */
   tool(ICON.apple,'{{KID_NAME_NIKUD}} הַמּוֹרֶה',()=>teacher('make',()=>showWorld(Wd)));
   if(ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
   tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(()=>showWorld(Wd)));
@@ -2467,6 +2529,9 @@ const PRAISE=['כָּל הַכָּבוֹד!','מְצֻיָּן!','נָכוֹן!'
 function trainingSet(){const done=ALLU.filter(u=>!u.boss&&stars(u.id+'-0'));const qs=[];const used=new Set();save.rq=save.rq.filter(x=>x&&x.q&&x.q.k);
   for(const x of save.rq.slice(0,6)){qs.push(Object.assign({fromRq:1},x.q));used.add(qkey(x.q));}
   let t=0;while(qs.length<12&&t++<300){const u=t%3===0?pick(done.slice(-4)):pick(done);const q=u.gen(5);const k=qkey(q);if(used.has(k))continue;used.add(k);qs.push(q);}return shuffle(qs);}
+/* #3190 no grinding: a math level (or the daily training) finished today pays its gems once a day; save.bd = {d: day, ids: keys paid today}, shared with the quests (talents.js) */
+const bdPaid=k=>{const b=save.bd;return !!b&&b.d===today()&&Array.isArray(b.ids)&&b.ids.includes(k);};
+function bdMark(k){let b=save.bd;if(!b||typeof b!=='object'||!Array.isArray(b.ids)||b.d!==today())b=save.bd={d:today(),ids:[]};if(!b.ids.includes(k))b.ids.push(k);}
 function startTraining(){const u={id:'train',name:'אִמּוּן יוֹמִי',w:{id:'train',bg:'meadow',name:'אִמּוּן יוֹמִי'}};playLevel({id:'train',type:'train',u,w:u.w,n:12},trainingSet());}
 function playLevel(lv,preset){
   hush();const u=lv.u;const train=lv.type==='train';
@@ -2474,7 +2539,7 @@ function playLevel(lv,preset){
   const hk=train?'train':'lv:'+lv.id;hereBegin(hk);const back4=hereTake(hk);/* #44: reopened mid-level = the same questions, the same place */
   const qs=(back4&&Array.isArray(back4.qs)&&back4.qs.length?back4.qs:null)||preset||uniq(lv.gen,lv.n);const mode=lv.type==='game'?lv.mode:lv.type==='boss'?'boss':'classic';
   if(lv.type==='boss')setTheme('boss');
-  play={lv,u,qs,i:0,errors:0,hints:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0};
+  play={lv,u,qs,i:0,errors:0,hints:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0,hk,dry:bdPaid(hk)};
   if(back4&&back4.qs===qs){for(const k of ['i','errors','hints','streak','hp','N','done','gemsEarned'])if(typeof back4[k]==='number')play[k]=back4[k];play.requeued=new Set(back4.rq||[]);play.i=Math.min(play.i,qs.length-1);}
   const s=$('#sPlay');s.innerHTML='';const wrap=h('div','play');const left=h('div','left');
   let top;
@@ -2581,13 +2646,13 @@ function sceneAdvance(){const p=play;if(p.done>=p.N)return;const k=p.done++;
   if(p.mode==='run'){const r=$('#runner');const o=$('#ob'+k);if(r){r.classList.remove('jump');void r.offsetWidth;r.classList.add('jump');r.style.right=(8+(k+1)*(84/p.N))+'%';sfx.jump();}if(o)o.classList.add('done');}
   if(p.mode==='build'){const pl=$('#pl'+k);if(pl){pl.classList.add('on');sfx.plank();}if(p.done>=p.N){const w=$('#walker');if(w)setTimeout(()=>{w.style.right='calc(100% - 40px)';},300);}}}
 function onCorrect(){const p=play,q=p.qs[p.i];evAns(1,{tr:p.tries});p.lock=true;p.streak++;if(p.help&&window.HELP){const r=HELP.right();p.help=false;if(r&&!r.star)p.hint=Math.max(p.hint,1);}
-  sfx.ok(p.streak);burst(...center($('#qa')),22);
+  sfx.ok();burst(...center($('#qa')),22);
   praise(p.streak>=5&&p.streak%5===0?`${p.streak} בִּרְצִיפוּת!`:pick(PRAISE));if(window.FRIEND&&p.mode!=='speed')window.FRIEND.onCorrect({tries:p.tries});
   if(q.f&&p.tries===0&&p.hint===0&&!p.revealed)markFact(q.f[0],q.f[1],q.op===':'?2:1);
   const c=$('#pet');if(c){c.classList.remove('hop','tilt');void c.offsetWidth;c.classList.add('hop');}
   if(p.mode==='boss'){p.hp--;const g=$('#giant');g.classList.remove('hit','laugh');void g.offsetWidth;g.classList.add('hit');sfx.hit();const pl=$('#sPlay .play');if(pl){pl.classList.remove('quake');void pl.offsetWidth;pl.classList.add('quake');}const hp=$('#hp').children;for(let k=0;k<hp.length;k++)hp[k].classList.toggle('gone',k>=p.hp);burst(...center(g),16,1,['#8d939a','#6b7178','#6aa84f']);}
   else if(['mine','run','build'].includes(p.mode))sceneAdvance();
-  let g=p.tries===0&&p.hint===0?2:1;if(p.mode==='speed')g=p.gemsEarned<20?1:0;p.gemsEarned+=g;if(g)addGems(g,$('#qa'));
+  let g=p.tries===0&&p.hint===0?2:1;if(p.mode==='speed')g=p.gemsEarned<20?1:0;if(p.dry)g=0;/* #3190 */p.gemsEarned+=g;if(g)addGems(g,$('#qa'));
   const card=$('#qa').querySelector('.eqcard,.wcard,.prq,.colwrap');if(card){card.classList.remove('flash');void card.offsetWidth;card.classList.add('flash');}if(g)floatText(card||$('#qa'),'+'+g,'gemt');
   questionDone(true);
   if(p.mode==='speed'){p.score++;speedHud();p.i++;setTimeout(()=>{if(play!==p)return;nextSpeedQ();},D(450));return;}
@@ -2651,24 +2716,24 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
     setTimeout(()=>{if(play!==p||p.qs[p.i]!==q||p.col!==st)return;if(st.c>=st.R.length){requeue();questionDone(false);p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();}else{p.lock=false;colPrep(q,st);}},D(900));}
   else setBubble('כִּמְעַט! הִסְתַּכֵּל עַל הָרֶמֶז');}
 function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.lock=true;const lv=p.lv,u=p.u;
-  if(lv.type==='train'){herePut(null);save.trains++;addGems(10);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
-      ov.innerHTML=`<div class="card">${winHTML()}<h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2><div class="gain">+${p.gemsEarned+10} ${SPR.gem}</div><div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
-      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>לַמַּפָּה</span>');m.onclick=()=>showMap();row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
+  if(lv.type==='train'){herePut(null);save.trains++;const tb=p.dry?0:10;if(tb)addGems(tb);bdMark(p.hk);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
+      ov.innerHTML=`<div class="card">${winHTML()}<h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2>${p.gemsEarned+tb?`<div class="gain">+${p.gemsEarned+tb} ${SPR.gem}</div>`:''}<div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
+      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>הַבַּיְתָה</span>');m.onclick=()=>showMap();/* #3166 the button goes home: its word says so */row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
   const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
-  const bonus=5+st*3+(lv.type==='boss'?20:0);addGems(bonus);persist();emit('levelDone',lv,st);
+  const bonus=p.dry?0:5+st*3+(lv.type==='boss'?20:0);if(bonus)addGems(bonus);bdMark(p.hk);persist();emit('levelDone',lv,st);
   const r0=revealedFor(before),r1=revealedFor(after);
   if(lv.type==='boss'){const g=$('#giant');if(g)g.classList.add('down');}
   setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
     const title=u.final?'נִצַּחְתָּ אֶת הַמְּבַלְבֵּל!':lv.type==='boss'?'נִצַּחְתָּ אֶת הָעֲנָק!':'כָּל הַכָּבוֹד!';
-    ov.innerHTML=`<div class="card">${winHTML()}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div><div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
+    ov.innerHTML=`<div class="card">${winHTML(null,r1>r0)}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>${p.gemsEarned+bonus?`<div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>`:''}${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
     const card=ov.firstChild;const row=h('div','btnrow');
     const nextLv=lv.w.levels[lv.i+1];
     const cont=()=>{walkFrom=lv.i;
-      if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){story(lv.w.outro.map(t=>[lv.w.gd,t]).concat(u.final?[['pet','{{KID_NAME_NIKUD}}, אַתָּה אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים!']]:[]),()=>{save.story[lv.w.id+'-out']=1;persist();u.final?showFinal():showWorld(lv.w);});return;}
+      if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){$('#ov').hidden=true;/* #2854 the win card does not stay behind the outro */story(outroPanels(lv.w,!!u.final),()=>{save.story[lv.w.id+'-out']=1;persist();u.final?showFinal():showWorld(lv.w);});return;}
       if(u.final)return showFinal();showWorld(lv.w);};
     const viaPath=pathLv===lv.id&&!u.final&&window.TAL&&TAL.nextStep;if(viaPath)pathLv=null;
-    const pathCont=()=>{walkFrom=lv.i;if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){story(lv.w.outro.map(t=>[lv.w.gd,t]),()=>{save.story[lv.w.id+'-out']=1;persist();TAL.nextStep();});return;}TAL.nextStep();};
+    const pathCont=()=>{walkFrom=lv.i;if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){$('#ov').hidden=true;story(outroPanels(lv.w,false),()=>{save.story[lv.w.id+'-out']=1;persist();TAL.nextStep();});return;}TAL.nextStep();};
     const n=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');n.onclick=viaPath?pathCont:nextLv?()=>{walkFrom=lv.i;startLevel(nextLv);}:cont;
     row.appendChild(n);card.appendChild(row);
     winRun(card);celebrate(card);
@@ -2691,7 +2756,7 @@ function finishSpeed(){const p=play;if(!p||p.lock&&p.finished)return;p.lock=true
 
 /* ---------- KINGDOM (the kid builds) ---------- */
 /* the kingdom = the building world (#64, build.js): the scene is drawn by BW.render, then the screen's extras (my hero, badges, picture) */
-function kingdom(){setScreen('sKing','meadow',showMap);$('#hudMid').innerHTML=`<div class="chip">הַמַּמְלָכָה שֶׁל {{KID_NAME_NIKUD}}</div>`;
+function kingdom(back){setScreen('sKing','meadow',typeof back==='function'?back:showMap);/* #3135 from the journey screen back returns there (the arrow, like the screen it came from) */$('#hudMid').innerHTML=`<div class="chip">הַמַּמְלָכָה שֶׁל {{KID_NAME_NIKUD}}</div>`;
   const s=$('#sKing');s.innerHTML='';const wrap=h('div','kwrap');const scene=h('div','kscene');wrap.appendChild(scene);s.appendChild(wrap);
   if(window.BW)window.BW.render(scene);emit('kingdomScene',scene);}
 
@@ -2777,7 +2842,7 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
 window.__oren4={amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */

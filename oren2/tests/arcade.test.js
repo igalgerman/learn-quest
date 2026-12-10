@@ -40,9 +40,9 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('hockey: hard cap on puck and computer speed, calm base lower',hk.hi.pk<=1.1&&hk.hi.ai<=.6&&hk.lo.pk<hk.hi.pk&&hk.lo.pk<=.8&&hk.lo.ai<hk.hi.ai,JSON.stringify(hk));
 // #2171 a 6-7 year old: slow short pushes only (the mallet target moves 0.2 of the rink width per second, one short push at a time, lets go of a puck on its own wall); every one of 3 fixed serves must give a goal within 45 s of game time
  const kid=[];
- for(const seed of [1,2,3]){
-  await p.evaluate(sd=>{document.querySelector('#ov').hidden=true;window.__arc.cur.stop();const a=window.__arc.state();a.lv={};a.gr={};let z=sd*7919;Math.random=()=>{z=(z*16807)%2147483647;return z/2147483647;};window.__fast=false;window.__arc.start('hockey');},seed);await sleep(4200);
-  kid.push(await p.evaluate(()=>{const c=window.__arc.cur,s=c.state();let t=0,goalAt=-1;const M=s.m,P=s.puck;c.stop();/* only this loop steps the game from here: the same run every time *//* same start every time: puck served from the middle, mallets at home (the live loop has run a few ms) */P.x=s.W/2;P.y=s.Hh/2;P.vx=(Math.random()-.5)*s.CAPV*.3;P.vy=s.CAPV*.5;M.x=M.tx=s.W/2;M.y=M.ty=s.Hh*.85;s.c.x=s.W/2;s.c.y=s.Hh*.15;c.calm();/* #2206 the live loop's hidden state (hold, the computer's lagged view, mallet speed) differed by machine load: reset it, then the run is the same every time */const V=.2*s.W/1000;/* px per ms */
+ for(const seed of [1,2,3,1]){
+  await p.evaluate(sd=>{document.querySelector('#ov').hidden=true;window.__arc.cur.stop();const a=window.__arc.state();a.lv={};a.gr={};window.__fast=false;window.__arc.start('hockey');},seed);await sleep(4200);
+  kid.push(await p.evaluate(sd=>{const c=window.__arc.cur,s=c.state();let t=0,goalAt=-1;const M=s.m,P=s.puck;c.stop();/* #2511 seed only now: the live loop used the random numbers (serves) a machine-dependent number of times before */let z=sd*7919;Math.random=()=>{z=(z*16807)%2147483647;return z/2147483647;};/* only this loop steps the game from here: the same run every time *//* same start every time: puck served from the middle, mallets at home (the live loop has run a few ms) */P.x=s.W/2;P.y=s.Hh/2;P.vx=(Math.random()-.5)*s.CAPV*.3;P.vy=s.CAPV*.5;M.x=M.tx=s.W/2;M.y=M.ty=s.Hh*.85;s.c.x=s.W/2;s.c.y=s.Hh*.15;c.calm();/* #2206 the live loop's hidden state (hold, the computer's lagged view, mallet speed) differed by machine load: reset it, then the run is the same every time */const V=.2*s.W/1000;/* px per ms */
    const aim=(x,y)=>{const dx=x-M.tx,dy=y-M.ty,d=Math.hypot(dx,dy),st=Math.min(d,V*8);if(d>0){M.tx+=dx/d*st;M.ty+=dy/d*st;}};
    for(let i=0;i<45000/8&&goalAt<0;i++){
     if(P.y>s.Hh-s.W*.2)aim(s.W/2,s.Hh*.62);/* puck on the own wall: let it go, it drifts out by itself */
@@ -50,9 +50,10 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
      if(Math.hypot(M.x-bx,M.y-by)>s.W*.06&&!(Math.hypot(M.x-P.x,M.y-P.y)<s.W*.2&&(P.x-M.x)*ux+(P.y-M.y)*uy>0))aim(bx,by);else aim(P.x+ux*s.W*.1,P.y+uy*s.W*.1);}
     else aim(s.W/2,s.Hh*.8);
     c.step(8);t+=8;if(c.score>0)goalAt=t;}
-   return {goalAt,ag:s.ag,puck:[P.x|0,P.y|0,+P.vx.toFixed(3),+P.vy.toFixed(3)],m:[M.x|0,M.y|0,M.tx|0,M.ty|0],c:[s.c.x|0,s.c.y|0],W:s.W};}));
+   return {goalAt,ag:c.state().ag,puck:[P.x|0,P.y|0,+P.vx.toFixed(3),+P.vy.toFixed(3)],m:[M.x|0,M.y|0,M.tx|0,M.ty|0],c:[s.c.x|0,s.c.y|0],W:s.W};},seed));
  }
  ok('hockey (#2171): a slow young player scores a goal in the first level within 45 s (3 serves)',kid.every(k=>k.goalAt>0&&k.goalAt<=45000),JSON.stringify(kid));
+ ok('hockey (#2511): the same serve gives the same run (deterministic start)',JSON.stringify(kid[0])===JSON.stringify(kid[3]),JSON.stringify([kid[0],kid[3]]));
  const e0=await p.evaluate(()=>{const a=window.__arc.state();a.lv={};a.gr={};return window.__arc.tune('hockey');});
  ok('hockey (#2171): first level opponent is slow (ai<=.08) and puck calm (pk<=.6)',e0.ai<=.25&&e0.pk<=.6,JSON.stringify(e0));
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__arc.cur.stop();window.__fast=false;window.__arc.start('hockey');});await sleep(4200);
@@ -143,6 +144,18 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>window.TAL_arcade());await sleep(300);await p.locator('#sTal .cab',{hasText:'מְכוֹנַת הַהַמְצָאוֹת'}).click();await sleep(300);
  await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
  ok('#1020 back from the machine comes to the arcade hall',await p.locator('#sTal .cab').count()===13);
+
+ // #3135 the arcade tile on "something else": back from the hall shows that screen again (not home); the kingdom opened from the journey screen goes back to the journey screen
+ {await p.evaluate(()=>{window.OREN.showMap();});await sleep(300);
+  await p.click('#sHome .dmore[data-act="more"]');await sleep(400);if(await p.locator('#sTal .two').count()){await p.click('#btnBack');await sleep(400);await p.click('#sHome .dmore[data-act="more"]');await sleep(400);}/* the once-a-day two-picture screen comes first */
+  const tile=p.locator('#sTal [data-act="o:arcade"]');const had=await tile.count();
+  if(had){await tile.click();await sleep(300);const hall=await p.locator('#sTal .cab').count();await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
+   ok('#3135 back from the arcade hall (opened from "something else") returns to "something else"',hall===13&&await p.locator('#sTal [data-act="o:arcade"]').count()===1,'hall '+hall);}
+  else ok('#3135 the "something else" screen has the arcade tile',false,'no tile');
+  await p.evaluate(()=>{const O=window.OREN;O.WORLDS.forEach(w=>{O.save.story[w.id+'-in']=1;});O.showJourney();});await sleep(500);
+  const kb=p.locator('#sWorld .tool',{hasText:'הַמַּמְלָכָה'});if(await kb.count()){await kb.first().click();await sleep(300);await p.evaluate(()=>{const o=document.querySelector('#ov');if(o)o.hidden=true;});await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
+   ok('#3135 back from the kingdom (opened from the journey screen) returns to the journey screen',await p.evaluate(()=>!document.querySelector('#sWorld').hidden));}
+  else ok('#3135 the journey screen has the kingdom tool',false,'no tool');}
 
  // #1557 friends tower: the engine (head lift, key + door, friend stop), every level solved by a script, real keys + touch pads, screenshots
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL_arcade();});await sleep(300);
