@@ -45,6 +45,9 @@ function fakeD1() {
   const tl = (await (await rpc('tools/list', {})).json()).result.tools; const names = tl.map(t => t.name);
   ok('read tools listed', ['get_day_summary', 'get_play_log', 'get_progress'].every(x => names.includes(x)), names.join());
   ok('write tools listed (message, reminder, plan, pause)', ['send_message', 'send_reminder', 'change_plan', 'pause_today', 'resume_today'].every(x => names.includes(x)));
+  { const cat = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'parent_actions.json'), 'utf8')).actions; const want = Object.keys(cat).filter(k => cat[k].mcp && !['next_by_topic', 'skip_now', 'grant_time', 'pause_timed', 'undo_action'].includes(k));   // #2806: those five exist (#2840 pause_timed) on the TEST profile only
+    ok('#2397 tools/list is exactly the catalog entries that have an mcp part (less the five TEST-only ones), in order', JSON.stringify(names) === JSON.stringify(want), names.join() + ' vs ' + want.join());
+    ok('#2397 required params come from the catalog', JSON.stringify(tl.find(t => t.name === 'send_reminder').inputSchema.required) === '["kind"]' && JSON.stringify(tl.find(t => t.name === 'change_plan').inputSchema.required) === '["op"]'); }
   ok('NO delete / secret / settings tool', !names.some(x => /delete|remove|secret|key|password|token|reset_all|wipe/i.test(x)), names.join());
   ok('every tool has a description and an object input schema', tl.every(t => t.description && t.inputSchema && t.inputSchema.type === 'object'));
   ok('unknown tool = error', (await call('delete_everything')).j.error || (await call('delete_everything')).err);
@@ -75,6 +78,14 @@ function fakeD1() {
   ok('change_plan: bad op, missing or odd mission are errors', (await call('change_plan', { op: 'rm -rf' })).err && (await call('change_plan', { op: 'drop' })).err && (await call('change_plan', { op: 'drop', mission: '<script>' })).err);
   { await call('pause_today'); const l = save().set.lim; ok('pause_today: today limit = what he played (10 min)', l.today && l.today.d === day && l.today.min === 10, JSON.stringify(l));
     await call('resume_today'); ok('resume_today: back to the regular limit', save().set.lim.today === null); }
+  // #2330 resume restores the EXACT previous value of today's limit (a grant the parent gave), once; a second resume changes nothing
+  { const PREV = { d: day, min: 40, add: 15, u: 25, at: 123 }, sv = save(); sv.set.lim = { daily: 60, bed: 0, today: PREV }; sv.setT = (sv.setT || 0) + 10; kv.set(FAM, JSON.stringify(sv));
+    D1.db.prepare('DELETE FROM saves WHERE id=?').run(FAM);
+    await call('pause_today'); const p1 = save().set.lim.today; ok('pause_today over a grant: today = what he played', p1 && p1.min === 10 && !p1.add, JSON.stringify(p1));
+    await call('resume_today'); ok('resume_today: the exact previous value is back (the grant)', JSON.stringify(save().set.lim.today) === JSON.stringify(PREV) && save().set.lim.daily === 60, JSON.stringify(save().set.lim));
+    await call('resume_today'); ok('a second resume_today changes nothing', JSON.stringify(save().set.lim.today) === JSON.stringify(PREV));
+    await call('pause_today'); await call('pause_today'); await call('resume_today'); ok('pause twice, resume once: the value from before the FIRST pause (not the pause itself)', JSON.stringify(save().set.lim.today) === JSON.stringify(PREV), JSON.stringify(save().set.lim.today));
+    const sv2 = save(); sv2.set.lim.today = null; sv2.setT += 10; kv.set(FAM, JSON.stringify(sv2)); D1.db.prepare('DELETE FROM saves WHERE id=?').run(FAM); }
   { const log = save().set.mcpLog; ok('every write is in set.mcpLog (shown in the panel): time, tool, short text', Array.isArray(log) && log.length >= 6 && log.every(x => x.t && x.tool) && log.some(x => x.tool === 'send_message' && /שלום/.test(x.x)), JSON.stringify(log).slice(0, 200));
     ok('reads are not logged as writes', !log.some(x => /^get_/.test(x.tool))); }
   { for (let i = 0; i < 40; i++) await call('pause_today'); ok('the log keeps only the newest 30', save().set.mcpLog.length === 30); }

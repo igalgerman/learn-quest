@@ -488,6 +488,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .dmore{font-size:18px;font-weight:800;padding:8px 18px;background:rgba(255,255,255,.85);box-shadow:0 4px 0 rgba(0,0,0,.18)}
 .dall{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;width:min(960px,100%)}
 .dall .dcard{width:auto;min-height:150px}
+@media (min-width:761px){.dall{grid-template-columns:repeat(3,1fr)}}/* #3113 desktop 1366: six tiles are 3x2, not 5+1 */
 @media (max-width:760px){.dcard{width:calc((100vw - 48px)/3);min-height:132px;padding:10px 4px;gap:6px}.dcard .dic{height:48px}.dcard .dic svg{width:44px;height:44px}.dcard .dic>span{font-size:40px}
   .dcard b{font-size:15px}.dmore{font-size:16px}.dall{grid-template-columns:repeat(3,1fr);gap:8px}.dall .dcard{width:auto;min-height:118px}}
 /* ---- #678 #1019 two big pictures ---- */
@@ -548,7 +549,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .pbld{flex-direction:row;flex-wrap:wrap;align-items:center}.pbn{flex:1;text-align:start;background:none;border:0;font:inherit;font-weight:800;font-size:16px;color:inherit;cursor:pointer;min-height:44px;padding:0}
 .pbn:disabled{cursor:default;opacity:.55}.pbld .pacts{display:none;width:100%}.pbld.open .pacts{display:flex}
 .prow .pmore{min-width:44px;min-height:36px;font-weight:900}.prow .practs{display:none;gap:6px;flex-wrap:wrap}.prow.open .practs{display:flex}.prow:has(.pmore){flex-wrap:wrap}
-.pbig{display:flex;flex-direction:column;align-items:flex-start;gap:14px}.pbig .bigbtn{font-size:20px;padding:10px 22px}
+.pbig{display:flex;flex-direction:column;align-items:flex-start;gap:14px;margin-bottom:10px}.pbig .bigbtn{font-size:20px;padding:10px 22px}
 .dnh{animation:pulse 1.6s infinite}
 
 /* G3 (#96): options in balanced rows, never 3+1 — four options on a phone are 2x2; letter tiles (read-bank2 tiles) use --c columns */
@@ -590,7 +591,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 
 /* #2216 K3: friendly signal for a tap on a dead area of the hub */
 .gdoors.nudge .gdoor{animation:dnudge .5s ease-in-out}@keyframes dnudge{0%,100%{transform:none}25%{transform:translateY(-8px)}50%{transform:none}75%{transform:translateY(-4px)}}
-.mybuild{font:inherit;font-weight:800;font-size:18px;padding:10px 16px;border:0;background:rgba(255,255,255,.8);box-shadow:0 3px 0 rgba(0,0,0,.18);cursor:pointer;min-height:44px}
+.mybuild,.shipuse{font:inherit;font-weight:800;font-size:18px;padding:10px 16px;border:0;background:rgba(255,255,255,.8);box-shadow:0 3px 0 rgba(0,0,0,.18);cursor:pointer;min-height:44px}
 
 /* #2387 control states: tapped / loading / not available */
 [data-state=tapped]{transform:scale(.96);filter:brightness(.92)}

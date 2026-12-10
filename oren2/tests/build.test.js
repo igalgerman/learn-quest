@@ -121,6 +121,31 @@ const shots = !!process.env.SHOTS;
     await p.context().close();
   }
 
+  { // #2243 the show button on the draw and compose screens (walks both); over 1500 bytes is never silent
+    const p = await open({ viewport: { width: 1366, height: 768 } });
+    let cnt = 0;
+    const w = await require('./walk').walkScreens(['art-draw', 'mus-piano'], async id => {
+      await p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => window.OREN.showMap()); }, id); await sleep(150);
+      if (id === 'mus-piano') { await p.locator('#sTal .pmode').first().click(); await sleep(100); }
+      cnt = await p.locator('#sTal .bwshow').count(); }, () => cnt === 1 ? true : 'no show button');
+    ok('#2243 draw and compose screens have the show button', w.total === 2 && w.broken.length === 0, w.broken.join('|'));
+    await p.evaluate(() => { window.OREN.save.set = window.OREN.save.set || {}; delete window.OREN.save.set.show; });
+    await p.evaluate(() => { window.TAL.ACT['art-draw'].run(() => {}); window.__art.paint(3, 2); }); await sleep(100);
+    await p.locator('#sTal .bwshow').click(); await sleep(80);
+    let sh = await p.evaluate(() => window.OREN.save.set.show || []);
+    ok('#2243 draw: show saves the picture for the parent', sh.length === 1 && sh[0].k === 'art' && sh[0].p.length === 256 && await p.locator('#sTal .bwshow.sent').count() === 1);
+    await p.evaluate(() => window.TAL.ACT['mus-piano'].run(() => {})); await p.locator('#sTal .pmode').first().click(); await sleep(100);
+    await p.evaluate(() => [60, 62, 64].forEach(m => window.__piano.press(m))); await p.locator('#sTal .bwshow').click(); await sleep(80);
+    sh = await p.evaluate(() => window.OREN.save.set.show || []);
+    ok('#2243 compose: show saves the tune for the parent', sh.length === 2 && sh[1].k === 'tune' && JSON.stringify(sh[1].m) === '[60,62,64]', JSON.stringify(sh[1]));
+    await parentDay(p);
+    ok('#2243 parent day tab draws the picture row and the tune row', await p.locator('#sPar .bwshow-row svg').count() >= 2);
+    const big = await p.evaluate(() => ({ r: window.BW.send({ k: 'x', p: 'a'.repeat(1600) }), n: (window.OREN.save.set.show || []).length }));
+    ok('#2243 a creation over 1500 bytes gives the result "big" (not silence) and is not saved', big.r === 'big' && big.n === 2, JSON.stringify(big));
+    ok('#2243 the "too big" line is Hebrew with nikud and in the pregen list', await p.evaluate(() => { const l = window.BW.speakList(); return l.includes(window.BW.SHOWBIG) && /[\u05b0-\u05c7]/.test(window.BW.SHOWBIG); }));
+    await p.context().close();
+  }
+
   { // nothing built yet: no parent picture
     const p = await open({ viewport: { width: 1366, height: 768 } });
     await p.evaluate(() => window.OREN.kingdom()); await sleep(100);
@@ -140,6 +165,14 @@ const shots = !!process.env.SHOTS;
       O.mergeIn({ t: T0 - 1e6, bw: { a: { meadow: { '1,1': 'stone' } }, seen: [], first: 1 } }); const older = JSON.stringify(O.save.bw.a);
       O.mergeIn({ t: T0 + 1e6, bw: { a: { meadow: { '2,2': 'glass' } }, seen: ['glass'], first: 1 } }); return { older, newer: JSON.stringify(O.save.bw.a) }; });
     ok('bw: an older copy does not overwrite, a newer copy wins (mergeIn)', /0,0/.test(m.older) && !/1,1/.test(m.older) && /2,2/.test(m.newer) && !/0,0/.test(m.newer), JSON.stringify(m));
+    // #2728 two devices: the parent's reply (it.r) on one copy survives the family-save merge from the other copy, in both directions
+    const rj = await p.evaluate(() => { const O = window.OREN; O.save.set = O.save.set || {}; O.save.set.show = [{ i: 'zz1', t: 1, k: 'art', p: 'x' }]; O.persist(); const T0 = Date.now();
+      /* the parent's phone answered with a heart; its (newer) set copy holds the same creation with r */
+      O.mergeIn({ t: T0 + 1e6, setT: T0 + 1e6, set: { show: [{ i: 'zz1', t: 1, k: 'art', p: 'x', r: 'h' }] } }); const gotR = (O.save.set.show.find(x => x.i === 'zz1') || {}).r;
+      /* the kid's device (older copy, no r) arrives after: the answer stays, nothing is doubled */
+      O.mergeIn({ t: T0 - 1e6, setT: T0 - 1e6, set: { show: [{ i: 'zz1', t: 1, k: 'art', p: 'x' }, { i: 'zz2', t: 2, k: 'art', p: 'y' }] } }); const L = O.save.set.show;
+      return { gotR, keepR: (L.find(x => x.i === 'zz1') || {}).r, n: L.length, has2: !!L.find(x => x.i === 'zz2') }; });
+    ok('#2728 set.show: the parent reply r survives the family-save merge in both directions, no creation doubled', rj.gotR === 'h' && rj.keepR === 'h' && rj.n === 2 && rj.has2, JSON.stringify(rj));
     // kid text: every spoken line has nikud
     const sl = await p.evaluate(() => window.BW.speakList());
     ok('speakList: block names, area names, cards, hints (all with nikud)', sl.length >= 30 && sl.every(s => NIK.test(s)) && sl.some(s => /זְכוּכִית/.test(s)) && sl.some(s => /חֲסֵרִים יַהֲלוֹמִים/.test(s)), sl.filter(s => !NIK.test(s)).join(' | '));

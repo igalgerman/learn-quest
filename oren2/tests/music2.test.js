@@ -41,14 +41,34 @@ ok('#615 copy the rhythm: 2-4 claps, growing slowly by level', E.COPY && E.COPY.
   ok('#615 rhythm copy: a tap too late is wrong', E.copyJudge && !E.copyJudge(on, [5000, 5600, 5900, 6900], tol));
   ok('#615 rhythm copy: too few or too many taps are wrong', E.copyJudge && !E.copyJudge(on, [5000, 5600, 5900], tol) && !E.copyJudge(on, [5000, 5600, 5900, 6500, 6800], tol));
   ok('#615 rhythm copy: even taps for an uneven rhythm are wrong', E.copyJudge && !E.copyJudge([0, 300, 1200], [0, 600, 1200], tol)); }
+// #2391 two-beat listen-and-repeat: early / late feedback, and nothing is recorded (no microphone, no audio stored)
+{ const on2 = E.COPY[0][0].map(o => o * 600), tol = 280;
+  ok('#2391 two-beat pattern at level 1', on2.length === 2);
+  ok('#2391 feel: right = ok, too soon = early, too slow = late, wrong count = count', E.copyFeel && E.copyFeel(on2, [0, 600], tol) === 'ok' && E.copyFeel(on2, [0, 150], tol) === 'early' && E.copyFeel(on2, [0, 1500], tol) === 'late' && E.copyFeel(on2, [0], tol) === 'count' && E.copyFeel(on2, [0, 600, 1200], tol) === 'count');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'music2.js'), 'utf8');
+  ok('#2391 no audio is stored: the music pack never touches the microphone, a recorder or sound storage', !/getUserMedia|MediaRecorder|AudioWorklet|createMediaStreamSource|captureStream|createScriptProcessor/.test(src)); }
 ok('#615 color memory: right so far = more, all = ok, a wrong key = bad', E.memCheck && E.memCheck([0, 2, 1], [0]) === 'more' && E.memCheck([0, 2, 1], [0, 2]) === 'more' && E.memCheck([0, 2, 1], [0, 2, 1]) === 'ok' && E.memCheck([0, 2, 1], [0, 1]) === 'bad' && E.memCheck([0, 2, 1], [1]) === 'bad');
 ok('#615 color memory: the melody grows by one each time', E.memSeqs && (() => { const s = E.memSeqs(1, seq([.1, .6, .3, .9, .2, .5, .8])); return s.length >= 3 && s.length <= 5 && s.every((x, k) => k === 0 || (x.length === s[k - 1].length + 1 && x.slice(0, -1).join() === s[k - 1].join())) && s.flat().every(k => k >= 0 && k < E.MEMKEYS.length); })());
 ok('#615 every note keeps its own color (the same in every octave), 7 different colors', E.colOf && E.colOf(0) === E.colOf(7) && E.colOf(2) === E.colOf(-5) && new Set([0, 1, 2, 3, 4, 5, 6].map(E.colOf)).size === 7);
 ok('#615 my song: played back in order, starting at once, pauses kept but never too long or too short', E.songPlan && (() => { const pl = E.songPlan([{ m: 60, t: 1000 }, { m: 64, t: 1400 }, { m: 67, t: 5000 }, { m: 62, t: 5010 }]); return pl.map(x => x.m).join() === '60,64,67,62' && pl[0].at === 0 && Math.abs(pl[1].at - .4) < 1e-9 && pl[2].at - pl[1].at <= .9 + 1e-9 && pl[3].at - pl[2].at >= .25 - 1e-9; })());
 
+// ---- #3196 wow quest D3: build an instrument that plays the rhythm he made (synthetic fixture only) ----
+{ const fix = [{ m: 60, t: 1000 }, { m: 64, t: 1400 }, { m: 67, t: 1700 }, { m: 62, t: 2600 }];
+  const r = E.rhythmOf && E.rhythmOf(fix);
+  ok('#3196 my rhythm = the start times (seconds) of the notes he played, first at 0, in order', r && JSON.stringify(r) === '[0,0.4,0.7,1.6]', JSON.stringify(r));
+  ok('#3196 my rhythm keeps at most 16 beats', E.rhythmOf && E.rhythmOf(Array.from({ length: 30 }, (_, k) => ({ m: 60, t: k * 500 }))).length === 16);
+  ok('#3196 the instrument has a few parts, each with a few pictured choices', E.INSTR && E.INSTR.parts.length >= 2 && E.INSTR.parts.every(p => p.opts.length >= 2 && p.opts.every(o => o.pic && o.name)));
+  const built = E.INSTR && E.INSTR.parts.map(p => p.opts[0].id), built2 = E.INSTR && E.INSTR.parts.map(p => p.opts[p.opts.length - 1].id);
+  const plan = E.instrPlan && E.instrPlan(fix.length ? r : [], built);
+  ok('#3196 a fixture rhythm plays in the right order on the built instrument (times = the rhythm, ascending, one hit each)', plan && plan.length === 4 && plan.map(x => x.at).join() === r.join() && plan.every((x, k) => !k || x.at > plan[k - 1].at), JSON.stringify(plan));
+  const v1 = E.instrVoice && E.instrVoice(built), v2 = E.instrVoice && E.instrVoice(built2);
+  ok('#3196 every hit uses the built instrument\'s voice, and different parts sound different', plan && plan.every(x => JSON.stringify(x.voice) === JSON.stringify(v1)) && JSON.stringify(v1) !== JSON.stringify(v2));
+  ok('#3196 no rhythm saved yet: a plain default rhythm plays instead', E.instrPlan && E.instrPlan([], built).length >= 3 && E.instrPlan(null, built).length >= 3);
+  ok('#3196 a damaged saved rhythm is ignored (not numbers, not ascending, too long)', E.cleanRhythm && E.cleanRhythm(['a', 1]) === null && E.cleanRhythm([0, 2, 1]) === null && E.cleanRhythm(Array.from({ length: 40 }, (_, k) => k)) === null && JSON.stringify(E.cleanRhythm([0, .5, 1])) === '[0,0.5,1]'); }
+
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
-  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
+  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__micAsked = 0; try { const md = navigator.mediaDevices; if (md) md.getUserMedia = () => { window.__micAsked++; return Promise.reject(new Error('no mic')); }; } catch (e) {} const MR = window.MediaRecorder; window.MediaRecorder = function () { window.__micAsked++; throw new Error('no recorder'); }; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(L.URL); await L.noCoach(p);
   if (!(await p.evaluate(() => !!(window.MUSIC2 && window.MUSIC2.register)))) {
@@ -112,6 +132,8 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   const cp = await p.evaluate(() => { const d = document.querySelector('#sTal .m2drum'); const r = d.getBoundingClientRect(); return { drum: !!d, w: r.width, said: window.OREN.sayNow, n: window.MUSIC2.cur.on.length }; });
   ok('#615 copy the rhythm: a big drum, 2-3 claps at level 1, one instruction', cp.drum && cp.w >= 110 && cp.n >= 2 && cp.n <= 3 && !!cp.said, JSON.stringify(cp));
   await shot('play-copy');
+  const cpBtn = await p.evaluate(() => { const b = document.querySelector('#sTal .tqc .hintbtn'); const svg = x => ((x.match(/<path d="[^"]*"/) || [''])[0]); const i = b ? svg(b.innerHTML) : null; return { redo: !!b && i === svg(window.OREN.ICON.redo), say: !!b && i === svg(window.OREN.ICON.say), n: document.querySelectorAll('#sTal .tqc .hintbtn').length }; });
+  ok('#3054 copy the rhythm: the replay button is a redo button, so the card has one speaker (the read-aloud) only', cpBtn.redo && !cpBtn.say, JSON.stringify(cpBtn));
   const waitTap = () => p.waitForFunction(() => window.MUSIC2.cur && window.MUSIC2.cur.phase === 'tap', null, { timeout: 5000 });
   await waitTap();
   // tapped right (relative timing, any start) -> excellent; taps sent with their own times through the drum's hook
@@ -120,6 +142,18 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   await L.sleep(250); await waitTap();
   const cpBad = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach((o, k) => c.hit(10000 + o * c.beat + (k === c.on.length - 1 ? 3 * c.beat : 0))); return document.querySelector('#sTal .m2msg').textContent; });
   ok('#615 copy the rhythm: a clap far off the rhythm is "almost, again"', cpBad.includes('כִּמְעַט'), cpBad);
+  ok('#2391 a clap too slow is told "a bit late", in Hebrew with nikud', cpBad.includes('מְאֻחָּר') && /[ְ-ׇ]/.test(cpBad), cpBad);
+  /* fast mode shrinks the beat to 40 ms and the tolerance floor is 60 ms: "too soon" can only be told for a pattern whose last clap is 2+ beats in, so draw again until there is one */
+  for (let g = 0; g < 30; g++) { await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150); await waitTap(); if (await p.evaluate(() => window.MUSIC2.cur.on[window.MUSIC2.cur.on.length - 1] >= 2)) break; }
+  const cpEarly = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach(() => c.hit(10000)); return document.querySelector('#sTal .m2msg').textContent; });
+  ok('#2391 a clap too soon is told "a bit early"', cpEarly.includes('מֻקְדָּם'), cpEarly);
+  // #3105 (#625 note): too few taps, then silence: after the 3-beat idle timeout the round is judged by itself (a miss, "almost, again", no early/late hint)
+  await L.sleep(250); await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150); await waitTap();
+  const cpIdle = await p.evaluate(() => { const c = window.MUSIC2.cur; c.hit(); return { n: c.on.length, phase: c.phase, msg: document.querySelector('#sTal .m2msg').textContent }; });
+  /* the judged message stays only ~80 ms in fast mode (then the friend claps again), so catch it by polling the page, not by sleeping */
+  const cpIdle2 = await p.evaluate(() => new Promise(res => { const t0 = Date.now(), m = document.querySelector('#sTal .m2msg'); (function f() { const c = window.MUSIC2.cur; if (c.phase !== 'tap' || Date.now() - t0 > 3000) res({ phase: c.phase, msg: m.textContent }); else requestAnimationFrame(f); })(); }));
+  ok('#3105 copy the rhythm: too few taps are judged after the idle timeout (a miss, no early/late hint)', cpIdle.n >= 2 && cpIdle.phase === 'tap' && cpIdle2.phase !== 'tap' && cpIdle2.msg.includes('כִּמְעַט') && !cpIdle2.msg.includes('מֻקְדָּם') && !cpIdle2.msg.includes('מְאֻחָּר'), JSON.stringify({ cpIdle, cpIdle2 }));
+  ok('#2391 nothing was recorded during the copy game: no microphone request, no recorder', await p.evaluate(() => !(window.__micAsked | 0)), '');
   ok('#615 copy the rhythm round plays through', await playThrough('cp', 'mus3-copy', () => { const c = window.MUSIC2.cur; if (c && c.solve) c.solve(); }));
   ok('#615 a 2nd good round', await p.evaluate(() => window.MUSIC2.ST().good === 2));
 
@@ -145,6 +179,21 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   ok('#615 my song: "listen" plays his song back', sg1.n >= 5, JSON.stringify(sg1));
   for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
   ok('#615 my song ends on the result card', await ovOpen());
+
+  // #3196 build an instrument: it plays the rhythm of "my song" (5 notes just played) in the same order
+  const mine = await p.evaluate(() => window.MUSIC2.ST().mine);
+  ok('#3196 listening to my song saved its rhythm (5 beats, first at 0)', Array.isArray(mine) && mine.length === 5 && mine[0] === 0, JSON.stringify(mine));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-inst'].run(() => {}); }); await L.sleep(150);
+  const in0 = await p.evaluate(() => ({ rows: document.querySelectorAll('#sTal .m2irow').length, btns: document.querySelectorAll('#sTal .m2irow button').length, go: !!document.querySelector('#sTal .m2listen') }));
+  ok('#3196 the build screen: a few parts with big pictured choices and one play button', in0.rows >= 2 && in0.btns >= 4 && in0.go, JSON.stringify(in0));
+  await p.evaluate(() => { document.querySelectorAll('#sTal .m2irow')[0].children[1].click(); });
+  const in1 = await p.evaluate(async () => { document.querySelector('#sTal .m2listen').click(); await new Promise(r => setTimeout(r, 900)); const i = window.__instr; return { pick: i.pick, played: i.played, plan: i.plan.map(x => x.at), mine: window.MUSIC2.ST().mine, ov: !document.querySelector('#ov').hidden }; });
+  ok('#3196 the built instrument plays his rhythm in the right order', JSON.stringify(in1.played) === JSON.stringify(in1.mine) && in1.pick[0] === 'metal', JSON.stringify(in1));
+  ok('#3196 playback is the reward: no score card', !in1.ov);
+  // #3196 fix: a merge with a copy whose mine is null (or a stale 0) keeps his rhythm; a copy that has it fills an empty one
+  const mg = await p.evaluate(() => { const O = window.OREN, keep = JSON.stringify(window.MUSIC2.ST().mine); O.mergeIn({ t: Date.now() + 5000, m2: { mine: null } }); const a = JSON.stringify(window.MUSIC2.ST().mine);
+    O.mergeIn({ t: Date.now() + 6000, m2: { mine: 0 } }); const b = JSON.stringify(window.MUSIC2.ST().mine); O.save.m2.mine = null; O.mergeIn({ t: Date.now() + 7000, m2: { mine: [0, .5, 1] } }); return { keep, a, b, c: JSON.stringify(window.MUSIC2.ST().mine) }; });
+  ok('#3196 mergeIn: a copy with mine null or 0 does not wipe it; a copy with a rhythm fills an empty one', mg.a === mg.keep && mg.b === mg.keep && mg.c === '[0,0.5,1]', JSON.stringify(mg));
 
   // ---- theory is open now: later levels, with the same colors ----
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openBuilding(window.TAL.BUILD.find(b => b.id === 'music')); }); await L.sleep(200);

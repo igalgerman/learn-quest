@@ -126,7 +126,9 @@ async function evAuth(req,u,env,po){if(!po&&DOTREQ.has(req))return true;/* #2091
    or x-dot-key (never ?key=, never the cookie). Read routes only: GET summary, raw, review, digest, health. A request that carries the dot key on anything else
    (any write, /api/mcp, /api/diag, the admin routes, the audit list) is refused 403 at the door, before any route runs. No expiry (owner, 4 Dec). Revoke = delete the
    secret (tools/owner_scripts/2091_dot_read_key.py --revoke): the key stops working at once. Every use (also a refusal) is one audit row: time, method, route (no
-   query, no content) in table dot_audit, read with the parent key only at GET /api/log/dot-audit. */
+   query, no content) in table dot_audit, read with the parent key only at GET /api/log/dot-audit.
+   #2807 the ONE exception: POST /api/dot/act (pause_today / resume_today on the family save, no one-time code), only while the plain Pages variable DOT_ACT_ON is set
+   by the owner script tools/owner_scripts/2807_dot_act_route.py (unset = the route is gone: 403 at the gate). Code: dotAct in mcp_part.js. */
 const DOT_ROUTES=new Set(['/api/log/summary','/api/log/raw','/api/log/review','/api/log/digest','/api/log/health']),DOT_MIN=32,DOTREQ=new WeakSet();let dotReady=false,dotPruneAt=0;
 const dotKeyOf=req=>{const a=/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization')||'');return (a&&a[1])||req.headers.get('x-dot-key')||'';};
 async function dotAudit(env,method,path,ok){console.log('dot-audit',method,path,ok?'ok':'refused');
@@ -135,7 +137,9 @@ async function dotAudit(env,method,path,ok){console.log('dot-audit',method,path,
   if(now-dotPruneAt>36e5){dotPruneAt=now;await env.DB.prepare('DELETE FROM dot_audit WHERE at<?').bind(now-365*864e5).run();}}catch(e){}}
 async function dotGate(req,u,env){const s=env.DOT_READ_KEY;if(typeof s!=='string'||s.length<DOT_MIN)return null;
  const k=dotKeyOf(req);if(!k||(await sha(k))!==(await sha(s)))return null;
- const path=u.pathname,ok=req.method==='GET'&&(DOT_ROUTES.has(path)||DROP_RE.test(path));await dotAudit(env,req.method,path,ok);
+ const path=u.pathname;
+ if(req.method==='POST'&&path==='/api/dot/act'&&dotActOn(env)){DOTREQ.add(req);return null;}/* #2807 the one write route: dotAct audits its own row (dot:<action>), so the gate adds none */
+ const ok=req.method==='GET'&&(DOT_ROUTES.has(path)||DROP_RE.test(path));await dotAudit(env,req.method,path,ok);
  if(!ok)return J({error:'forbidden',why:'the dot key is read-only'},403);DOTREQ.add(req);return null;}
 /* #2240 private file drop: the Factory writes a text document (PUT /api/drop/<name>, header x-drop-key = DROP_WRITE_KEY, a Pages secret of at least 32 characters), the Dot reads it
    (GET /api/drop/<name> with the DOT_READ_KEY; the gate above lets that one read route through). Owner-only: no key = 401, the Dot key can never write or delete (403 at the gate),
@@ -343,9 +347,13 @@ async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'u
  const m=/^(\\d+)\\.(\\d+)$/.exec(String(q.get(asc?'after':'before')||'')),cr=m?+m[1]:null,cj=m?+m[2]:null;
  /* rows by arrival (id); an event's own time t decides from/to (a batch arrives after its events, at most ~2 days late when offline) */
  const W=[],B=[];if(from!=null){W.push('at>=?');B.push(from-36e5);}if(to!=null){W.push('at<?');B.push(to+2*864e5);}
+ /* #2623 rows_read: ORDER BY id made SQLite walk the id key over the whole table (13-15 rows read per row returned). ids grow with arrival time, so one index lookup (1 row) gives the first id of the window and the paging starts there. */
+ if(from!=null){const f0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(from-36e5).first();if(!f0)return J({ev:[],next:null});W.push('id>=?');B.push(f0.id);
+  /* the same for the end: ids grow with arrival, so the first id past to+2 days ends the paging (no walk to the end of the table) */
+  if(to!=null){const t0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(to+2*864e5).first();if(t0){W.push('id<?');B.push(t0.id);}}}
  const R=[];let next=null,last=cr,incl=cr!=null,scanned=0,full=false;
  while(!full&&scanned<3000){const W2=W.slice(),B2=B.slice();if(last!=null){W2.push('id'+(asc?'>':'<')+(incl?'=':'')+'?');B2.push(last);}incl=false;
-  const rows=((await env.DB.prepare('SELECT id,sid,at,ev FROM evlog'+(W2.length?' WHERE '+W2.join(' AND '):'')+' ORDER BY id '+(asc?'ASC':'DESC')+' LIMIT 100').bind(...B2).all()).results)||[];
+  const rows=((await env.DB.prepare('SELECT id,sid,at,ev FROM evlog'+(from!=null?' NOT INDEXED':'')+(W2.length?' WHERE '+W2.join(' AND '):'')+' ORDER BY id '+(asc?'ASC':'DESC')+' LIMIT 100').bind(...B2).all()).results)||[];
   if(!rows.length)break;
   for(const r of rows){scanned++;last=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
    for(let x=0;x<L.length;x++){const j=asc?x:L.length-1-x;if(r.id===cr&&(asc?j<=cj:j>=cj))continue;const e=L[j]||{},t=+e.t||r.at,s=e.osid||r.sid;
@@ -373,8 +381,8 @@ async function evlog(req,env,u){const now=Date.now();
   return J({ok:true,n:ev.length,sh:sh.length});}
  if(u.pathname==='/api/log/summary'){if(req.method!=='GET')return J({error:'method'},405);
   const days=Math.max(1,Math.min(30,Math.round(+u.searchParams.get('days')||7))),raw=Math.max(0,Math.min(500,Math.round(+u.searchParams.get('raw')||0)));
-  if(!env.DB)return J({error:'no db'},503);await evInit(env);await evPrune(env,now);
-  const rows=((await env.DB.prepare('SELECT sid,at,tz,ev FROM evlog WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
+  if(!env.DB)return J({error:'no db'},503);await evInit(env);if(now-evPruneAt>36e5)await evPrune(env,now);/* #2623 throttled like the POST route */
+  const rows=((await env.DB.prepare('SELECT sid,at,tz,ev FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
   const out={days:evSummary(rows,days,now,u.searchParams.get('all')==='1')};
   if(raw){const R=[];for(let i=rows.length-1;i>=0&&R.length<raw;i--){let L=[];try{L=JSON.parse(rows[i].ev)||[];}catch(e){}for(let j=L.length-1;j>=0&&R.length<raw;j--)R.push(Object.assign({sid:L[j].osid||rows[i].sid},L[j]));}out.raw=R;}
   return J(out);}
@@ -600,7 +608,7 @@ const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:JH});
 const VS_WHY=/^(status-failed|artifact-host|no-site|timeout|audio-error|no-audio|blocked|direct-call)$/,VS_DAY=/^\\d{4}-\\d\\d-\\d\\d$/,VS_HOW=['google','claude','browser'];
 const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
- if(req.method==='POST'){const og=req.headers.get('origin')||'';if(og&&og!=='null'&&!/^https?:\\/\\/([^\\/]+\\.)?(claude\\.ai|claudeusercontent\\.com|pages\\.dev)(:\\d+)?$/.test(og)&&og!==u.origin&&!/^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(og))return J({error:'origin'},403);const t=await req.text();if(t.length>30000)return J({error:'too big'},413);let o;
+ if(req.method==='POST'){const og=req.headers.get('origin')||'';if(og&&og!=='null'&&!/^https?:\\/\\/([^\\/]+\\.)?(claude\\.ai|claudeusercontent\\.com|oren-game\\.pages\\.dev)(:\\d+)?$/.test(og)&&og!==u.origin&&!/^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(og))return J({error:'origin'},403);const t=await req.text();if(t.length>30000)return J({error:'too big'},413);let o;
   try{o=JSON.parse(t);if(!o||!o.days||typeof o.days!=='object'||Array.isArray(o.days)||Object.keys(o.days).length>3||(o.ev!=null&&(!Array.isArray(o.ev)||o.ev.length>100)))throw 0;}catch(e){return bad();}
   const add={},day=d=>add[d]=add[d]||{n:{google:0,claude:0,browser:0},r:{},ev:[]};
   for(const [d,c] of Object.entries(o.days)){if(!VS_DAY.test(d)||!c||typeof c!=='object')return bad();const x=day(d);
@@ -658,7 +666,7 @@ async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(n
 /* the list of all game sentences (pregen.js POSTs it, texts or {t,v,r}; one KV write), for "download all voices to this device" */
 const ttsUrl=x=>{const i=qItem(x);return '/api/tts?t='+encodeURIComponent(i[0])+'&v='+i[1]+'&r='+i[2];};
 async function list(req,env){
- if(req.method==='GET'){let L=[];try{L=JSON.parse(await kvGet(env,'ttsall'))||[];}catch(e){}const k=await ttsVer(env);return J({ver:k,urls:L.map(x=>ttsUrl(x)+'&k='+k)});}
+ if(req.method==='GET'){let L=[];try{L=JSON.parse(await kvGet(env,'ttsall'))||[];}catch(e){}const k=await ttsVer(env);const urls=[];let skipped=0;for(const x of L){try{urls.push(ttsUrl(x)+'&k='+k);}catch(e){skipped++;}}/* #3056 a lone surrogate makes encodeURIComponent throw URI malformed: skip it, count it, never print its text */return J({ver:k,urls,skipped});}
  if(req.method!=='POST')return J({error:'method'},405);
  let L;try{L=await req.json();if(!Array.isArray(L)||L.length>QMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
  const seen=new Set();L=L.map(qClean).filter(c=>c!=null&&!seen.has(qId(c))&&seen.add(qId(c)));await kvPut(env,'ttsall',JSON.stringify(L));return J({ok:true,n:L.length});}
@@ -670,6 +678,7 @@ async function list(req,env){
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
  {const dg=await dotGate(req,u,env);if(dg)return dg;}/* #2091 the dot's read-only key: refused on everything but the read routes */
  if(ctx&&ctx.waitUntil&&(p==='/'||p==='/index.html'||p.startsWith('/api/save/')))ctx.waitUntil(qRun(env).catch(()=>{}));
+ if(p==='/api/dot/act')return dotAct(req,env).catch(e=>J({error:'dot'},503));/* #2807 */
  if(p.startsWith('/api/drop/'))return dropReq(req,u,env).catch(e=>new Response('drop error',{status:503,headers:dropH}));/* #2240 */
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
@@ -691,7 +700,10 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  return new Response('Not found',{status:404});}};
 '''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
 js=js.replace('/*FAM_PART*/',(d/'tools'/'fam_part.js').read_text(encoding='utf-8'))
-js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8'))
+# #2397 tools/list = the typed catalog (oren2/parent_actions.json), built in oren2/pa_catalog.py
+import pa_catalog
+MCPT=json.dumps(pa_catalog.mcp_tools(),ensure_ascii=False)
+js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8').replace('/*PA_TOOLS*/[]',MCPT))
 js=js.replace('/*PARENTPUSH_PART*/',(d/'tools'/'parentpush_part.js').read_text(encoding='utf-8'))
 # #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
 # answers the console routes with 404 (tests and previews of the game); deploy.sh refuses to deploy such a build to production.

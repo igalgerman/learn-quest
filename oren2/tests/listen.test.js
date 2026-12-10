@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #389 Listen first: the answer buttons rest until the spoken question has ended (4 s at most; no voice: open at once).
 // A fast tap after a wrong tap is not judged: the options rest 2 s, the friend says 'let's listen again', the question is read again.
 // No penalty, no timer on screen.
@@ -73,7 +74,7 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
 
   // --- #408 the friend reacts to how the kid plays: one short line, at most one reaction per question ---
   // --- #53 the friend's first-time sentence (a new kind of task) comes first and does not open the answers; the question does ---
-  await sleep(1500); await p.evaluate(() => { delete window.OREN.save.frk.know; }); await open();
+  await sleep(1500); await p.evaluate(() => { delete (window.OREN.save.frk || {}).know; delete (window.OREN.save.met || {}).know; }); await open();
   await p.waitForFunction(() => speechSynthesis.log.length > 0, null, { timeout: 5000 }).catch(() => {});
   const intro = await p.evaluate(() => window.FRIEND.KINDS.find(k => k.k === 'know').intro), nk = t => String(t || '').replace(/[\u0591-\u05C7]/g, '');
   s = await st(); const f1 = s.said.slice();
@@ -116,13 +117,18 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   await fresh(); await p.evaluate(([a, y]) => { window.OREN.save.frh = { [a]: { d: y, n: 1 } }; }, [ACT, yday]);
   await open(); await heard(); s = await st(); await tap(s.ans); await sleep(1400);
   const noY = await p.evaluate(() => window.FRIEND.last);
-  await heard(); s = await st(); await tap(wrongs(s)[0]); await sleep(100);
-  const fh = await p.evaluate(a => window.OREN.save.frh[a], ACT);
+  /* #2389 wait for the NEXT question's row first: a tap on the answered row is ignored */
+  await p.waitForFunction(() => { const r = document.querySelector('#sTal .chs'); return r && !r.querySelector('.ok,.bad,.show,.pop'); }, null, { timeout: 5000 }).catch(() => {});
+  let fh; for (let k = 0; k < 6; k++) { await heard(); s = await st(); await tap(wrongs(s)[0]); await sleep(150); fh = await p.evaluate(a => window.OREN.save.frh[a], ACT); if (fh && fh.n >= 1) break; }
   ok('#408 not hard yesterday (1 mistake): no line; today\'s mistakes are counted', noY !== RX.lines.yday && !(await rlog()).length && fh.n === 1 && fh.d !== yday, JSON.stringify({ noY, fh, log: await rlog() }));
   // #1341 math play (kind 'math', no activity id): hard yesterday, right today -> the same one line, once
-  await fresh(); await p.evaluate(([y]) => { const pl = document.querySelector('#sPlay'); pl.hidden = false; window.OREN.save.frh = { math: { d: y, n: 3 } }; }, [yday]);
-  const mp = await p.evaluate(() => { const F = window.FRIEND, a = F.onCorrect({}), b = F.onCorrect({}); document.querySelector('#sPlay').hidden = true; return { a, b, log: F.react.log.slice() }; });
-  ok('#1341 math play, hard yesterday, right today: the friend notices once', mp.a === RX.lines.yday && mp.b !== RX.lines.yday && mp.log.join() === 'yday', JSON.stringify(mp));
+  // #2927: through a REAL math level (keypad), not a direct FRIEND.onCorrect call
+  await fresh(); await p.evaluate(([y]) => { window.OREN.save.frh = { math: { d: y, n: 3 } }; const O = window.OREN, X = window.__oren4, lv = O.ALLLV.find(l => l.id === 'num-pv2-1') || O.ALLLV.find(l => l.type === 'game'); O.save.story[lv.w.id + '-in'] = 1; O.startLevel(lv); }, [yday]); await sleep(900);
+  const typeAns = async () => { const a = await p.evaluate(() => { const P = window.__oren4.play; return String(P.qs[P.i].ans); }); for (const ch of a) await p.click(`#pad .key[data-k="${ch}"]`); await p.click('#pad .key[data-k="go"]'); };
+  await typeAns(); await sleep(300); const m1 = await p.evaluate(() => ({ last: window.FRIEND.last, log: window.FRIEND.react.log.slice() }));
+  await p.waitForFunction(() => { const P = window.__oren4.play; return P && P.i >= 1 && !P.lock; }, null, { timeout: 8000 }).catch(() => {});
+  await typeAns(); await sleep(300); const m2 = await p.evaluate(() => ({ last: window.FRIEND.last, log: window.FRIEND.react.log.slice() }));
+  ok('#1341 math play (real level), hard yesterday, right today: the friend notices once', m1.last === RX.lines.yday && m1.log.join() === 'yday' && m2.log.join() === 'yday', JSON.stringify({ m1, m2 }));
   // back from a break: a welcome before the question is read, once
   await fresh(); await p.evaluate(() => { window.OREN.save.frt = Date.now() - 3 * 3600e3; });
   await open(); await sleep(150);
@@ -247,6 +253,14 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   const hintLog = await q3.evaluate(() => window.FRIEND.react.log.join());
   ok('#1400 a question cut by hush does not open the resting answers early', lk && lk2, JSON.stringify({ lk, lk2 }));
   ok('#1400 hush, then silence: the hint comes once, after QUIET (not before)', early === '' && hintLog === 'hint', JSON.stringify({ early, hintLog }));
+  // #3053 the same with a sentence cut after its first part (the last part never plays): no early open, the hint comes once
+  await q3.reload(); await L.noCoach(q3); await q3.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.save.frk = Object.fromEntries(window.FRIEND.KINDS.map(k => [k.k, 1])); O.showMap(); });   /* a fresh friend: its 30 s line gap is free again */
+  await sleep(300); await rst(); await q3.evaluate(() => { window.FRIEND.react.QUIET = 900; window.FRIEND.react.log.length = 0; const O = window.OREN; O.save.frt = Date.now(); delete O.save.frh; window.TAL.ACT['sci-animals'].run(() => {}); });
+  await q3.waitForFunction(() => window.__fa.length, null, { timeout: 4000 }).catch(() => {}); await sleep(100);
+  await q3.evaluate(() => { const O = window.OREN; O.emit('voice', false, true); O.emit('voice', true); O.emit('voice', false); O.emit('voice', true); O.hush(); });   /* part 1 ends, part 2 starts and is cut: the last part never ends */
+  const cutEarly = await q3.evaluate(() => window.FRIEND.react.log.join()); await sleep(5200);
+  const cutLog = await q3.evaluate(() => window.FRIEND.react.log.join());
+  ok('#3053 a sentence cut before its last part: no hint early, then the hint comes once', cutEarly === '' && cutLog === 'hint', JSON.stringify({ cutEarly, cutLog }));
   await c3.close();
 
   // --- #1559 the gentle stop on content screens (friend.js FRIEND.hold): lesson card, early tap, after the voice, result card, line limit, setting ---
