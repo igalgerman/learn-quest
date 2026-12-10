@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #359: the parent panel's day view — one day with ‹ ›, what he did (live), the plan ahead (changes reach the kid's device by sync),
 // skips from the parent's phone (now · a mission · a topic · a level he knows), undo, an offline queue, no level drop, no settings on the main view.
 // Two devices through a fake /api/save: A = the kid's device (desktop), B = the parent's phone (390x844).
@@ -168,7 +169,11 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     /* each test page has its own fake clock from its load, so C's write gets a later time by hand (like a device whose clock runs ahead) */
     await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; return O.famNow(); });
     /* famNow() does nothing while another sync of that page is still in flight (it only marks the save dirty), so ask again until C's save is on the server (a fixed sleep was too short under load) */
-    for (let k = 0; k < 80 && JSON.parse(KV.values().next().value).set.brk !== 30; k++) { await sleep(100); await C.evaluate(() => window.OREN.famNow()); }
+    /* #2377 keep the other writers out of this window: A is offline, B is blocked too, so only C's own write can change the server; a skip missing afterwards is then a real drop (#614), not B writing it back */
+    await B.route('**/api/save/**', r => r.abort());
+    const brkOnServer = () => (JSON.parse(KV.values().next().value).set || {}).brk;
+    for (let k = 0, t0 = Date.now(); brkOnServer() !== 30 && Date.now() - t0 < 20000; k++) { await sleep(100); await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; if (s.brk !== 30) { s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; } return O.famNow(); }); }   /* wait only for C's own save, with a timeout; a late first pull of C can put its local setting back (seen under load: C kept brk 25), so C's edit is made again then */
+    await B.unroute('**/api/save/**');
     const srvPc = (JSON.parse(KV.values().next().value).set || {}).pc || [];
     ok('#614 a later save from another parent copy keeps the skip on the server', srvPc.some(c => c.i === nid) && JSON.parse(KV.values().next().value).set.brk === 30, JSON.stringify({ k: srvPc.map(c => c.k), skip: srvPc.some(c => c.i === nid), brk: JSON.parse(KV.values().next().value).set.brk }));
     await C.context().close();
@@ -183,7 +188,10 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     await A.evaluate(() => { window.OREN.timeTick && window.OREN.timeTick(); return window.OREN.famNow(); });
     const cur = await A.evaluate(() => window.DAYLOG.cur().id); await A.route('**/api/save/**', r => r.abort());
     await B.evaluate(() => window.TAL.parentPanel('day')); await until(B, () => !!document.querySelector('#sPar .pnow .pdskipnow'), null, 6000);
-    await B.locator('#sPar .pnow .pdskipnow').click(); await sleep(300); await B.locator('#sPar .pnow .pdskipwait').click(); await sleep(500);
+    await B.locator('#sPar .pnow .pdskipnow').click(); await sleep(300);
+    await B.evaluate(() => window.PDAY.refresh && window.PDAY.refresh()); await until(B, () => [...document.querySelectorAll('#sPar .dllog .pdpend')].some(r => /מה שהוא משחק עכשיו/.test(r.textContent)), null, 3000);
+    ok('#3157 a waiting skip has ONE "בטל" for the playing activity (the chip in the now row), not a second one on the log row', await B.evaluate(() => !!document.querySelector('#sPar .pnow .pdskipwait') && [...document.querySelectorAll('#sPar .dllog .pdpend')].some(r => /מה שהוא משחק עכשיו/.test(r.textContent)) && [...document.querySelectorAll('#sPar .dllog .pdpend')].filter(r => /מה שהוא משחק עכשיו/.test(r.textContent) && r.querySelector('button')).length === 0), await B.evaluate(() => [...document.querySelectorAll('#sPar .dllog .dl-p')].map(r => r.textContent + (r.querySelector('button') ? '[btn]' : '')).join(' // ')));
+    await B.locator('#sPar .pnow .pdskipwait').click(); await sleep(500);
     await A.unroute('**/api/save/**'); await pull(); await sleep(1500);
     ok('#614 "בטל" before his device took it: he stays in the activity', !(await A.evaluate(() => !!window.PDAY.pending())) && await inAct(cur), await A.evaluate(() => JSON.stringify(window.DAYLOG.cur())));
     /* undo after his device took it (it waits for his answer) */
@@ -239,6 +247,26 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     await B.evaluate(() => document.querySelector('#sPar .pdweek').scrollIntoView()); await sleep(200); await B.screenshot({ path: path.join(L.SHOTDIR, 'pday-week-phone.png') });
     await A.evaluate(() => window.TAL.parentPanel('day')); await sleep(300); await A.screenshot({ path: path.join(L.SHOTDIR, 'pday-learn-desktop.png'), fullPage: true });
     await A.evaluate(() => document.querySelector('#sPar .pdweek').scrollIntoView()); await sleep(200); await A.screenshot({ path: path.join(L.SHOTDIR, 'pday-week-desktop.png') }); }
+  // ---------- #2391 private parent lines: voluntary repeats, help, the next suggestion, "unknown" where data is missing (synthetic rows only) ----------
+  { const W = require('./walk');
+    const pure = await A.evaluate(() => { const P = window.PDAY; const r = [[600, 'math', 3, 4, 4, 2, 'c'], [620, 'math', 2, 3, 4, 1, 'c'], [640, 'math', 2, 3, 4, 0, 'c'], [650, 'art', 1, 0, 0, 3, 'c'], [655, 'art', 0, 0, 0, 0, 'k']];
+      return { full: P.priv(r, [r], ['math', 'readg']), none: P.priv([], [], []), nohelp: P.priv([[600, 'math', 3, 4, 4, undefined, 'c']], [], []) }; });
+    ok('#2391 repeats = finished lines of the same mission beyond the first; help = the help taps', pure.full.rep === 2 && pure.full.help === 6, JSON.stringify(pure.full));
+    ok('#2391 a suggestion that already exists comes through (a topic not played this week)', pure.full.next && pure.full.next.k === 'miss' && pure.full.next.tp === 'readg', JSON.stringify(pure.full.next));
+    ok('#2391 no data: repeats and help are null (shown as unknown), no suggestion', pure.none.rep === null && pure.none.help === null && pure.none.next === null && pure.nohelp.help === null, JSON.stringify(pure));
+    const day = await A.evaluate(() => { const D = window.DAYLOG, O = window.OREN, f = k => { const y = new Date(); y.setDate(y.getDate() - k); return y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0'); };
+      const d = f(5), id = Object.keys(window.TAL.ACT)[0]; D.add(d, [600, id, 3, 4, 4, 2, 'c']); D.add(d, [620, id, 2, 3, 4, 1, 'c']); D.add(d, [640, id, 2, 3, 4, 0, 'c']); O.persist(); return { d, none: f(7) }; });
+    const view = async d => { await A.evaluate(d => { window.PDAY.vd = d; window.TAL.parentPanel('day'); }, d); await sleep(300); return A.evaluate(() => { const e = document.querySelector('#sPar .pdpriv'); return e ? e.textContent : null; }); };
+    const w = await W.walkScreens([day.d, day.none], async d => { A.__t = await view(d); }, d => { const t = A.__t; if (!t) return 'no private section'; if (/[ְ-ׇ]/.test(t)) return 'nikud in parent text'; if (d === day.d) return /חזרות\s*2/.test(t) && /×3/.test(t) ? true : 'wrong numbers: ' + t; return (t.match(/לא ידוע/g) || []).length >= 2 ? true : 'unknown not shown: ' + t; });
+    res.push(W.walkLine('#2391 the private lines show the numbers, or "לא ידוע" where data is missing', w));
+    // every section of the day view: parent text without nikud, no new button besides the existing ones
+    await view(day.d);
+    const secs = await A.evaluate(() => [...document.querySelectorAll('#sPar .pday .psec')].map((e, i) => i));
+    const w2 = await W.walkScreens(secs, async () => {}, async i => { const r = await A.evaluate(i => { const e = document.querySelectorAll('#sPar .pday .psec')[i]; return { t: e.textContent, h: (e.querySelector('h3') || {}).textContent || '', priv: e.classList.contains('pdpriv'), b: e.querySelectorAll('button').length }; }, i);
+      if (r.priv && (r.b || /[ְ-ׇ]/.test(r.t))) return r.h + ': nikud or a button in the private lines'; return true; });
+    res.push(W.walkLine('#2391 day view sections: the private lines have no nikud and no button', w2));
+    const html = await A.evaluate(() => document.documentElement.innerHTML.includes('pdpriv') && !document.querySelector('#sPar .pdpriv button'));
+    ok('#2391 no new button or setting in the private lines', html); }
   // ---------- #660 a fixture day: summary on top, details on tap, same numbers ----------
   { const fx = await A.evaluate(ids => { const D = window.DAYLOG, O = window.OREN; const d = (() => { const y = new Date(); y.setDate(y.getDate() - 2); return y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0'); })();
       D.add(d, [600, ids.r, 3, 4, 4, 0, 'c', { sc: 300 }]); D.add(d, [620, ids.e, 0, 1, 5, 2, 'q', { sc: 180 }]); D.add(d, [640, ids.c, 1, 3, 3, 1, 'c', { sc: 90, ez: 'h' }]); D.add(d, [650, ids.c, 0, 0, 0, 0, 'k']);
@@ -261,6 +289,54 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     if (process.env.SHOTS) { await B.evaluate(d => { window.PDAY.vd = d; window.TAL.parentPanel('day'); }, fx.d); await sleep(300); await B.screenshot({ path: path.join(L.SHOTDIR, 'pday-sum-phone.png'), fullPage: true }); await A.evaluate(d => { window.PDAY.vd = d; window.TAL.parentPanel('day'); }, fx.d); await sleep(300); await A.screenshot({ path: path.join(L.SHOTDIR, 'pday-sum-desktop.png'), fullPage: true }); }
     await B.evaluate(() => { window.PDAY.vd = null; window.TAL.parentPanel('day'); }); await sleep(300); }
 
+  // #2806 the Dot's "next by topic" command (pc k:'topic'): the device picks the topic's next mission and makes it the first open one; an undo takes it out again, exactly
+  { const r = await A.evaluate(async () => { const O = window.OREN, T = window.TAL, P = window.PDAY, d0 = O.today(), pool = T.dailyPool();
+      const by = t => pool.find(id => P.topOf(id) === t && !/^ln-/.test(id)), r = by('readg'), e = by('explore');
+      T.S().daily = { d: d0, t: ['math', r, e], done: [1, 0, 0], ch: 'math', cr: [] }; O.realSave.set = O.realSave.set || {}; O.realSave.set.pc = [{ i: 'tp1', k: 'topic', a: 'create', d: d0, t: Date.now(), to: 'kid', by: 'ai' }];
+      O.realSave.pcA = {}; O.realSave.pcU = {}; localStorage.setItem('oren4-played', d0); if (O.save.now) delete O.save.now.dv; document.getElementById('sPar').hidden = true; P.apply(); const dl = T.S().daily, j = dl.done.findIndex(x => !x), first = dl.t[j];
+      const after = { t: dl.t.slice(), top: P.topOf(first), len: dl.t.length, ran: !!O.realSave.pcA.tp1, r, e };
+      O.realSave.set.pc.push({ i: 'tp2', k: 'undo', a: 'tp1', d: d0, t: Date.now(), to: 'kid', by: 'ai' }); P.apply();
+      return Object.assign(after, { back: T.S().daily.t.slice(), undone: !!O.realSave.pcU.tp1 }); });
+    ok('#2806 next by topic: the device ran it, a mission of that topic is the first open one, the rest keeps its order', r.ran && r.top === 'create' && r.len === 4 && r.t[0] === 'math' && r.t[2] === r.r && r.t[3] === r.e, JSON.stringify(r));
+    ok('#2806 the undo takes exactly that mission out again and the device marks it undone', r.undone && JSON.stringify(r.back) === JSON.stringify(['math', r.r, r.e]), JSON.stringify(r.back)); }
+  // #2806 receipts on the real device: pcE (effect seen) / pcN (ran, nothing happened) / pcU (undone) tell paRcpt the truth; no 'applied' for a no-op, a waiting skip or an undo that put nothing back
+  { const csrc = fs.readFileSync(path.join(L.ROOT, 'core.html'), 'utf8'), rsrc = csrc.slice(csrc.indexOf('/*PA_RCPT*/'), csrc.indexOf('/*/PA_RCPT*/'));   // the device's own paRcpt, as rcpt.test.js runs it
+    const r = await A.evaluate(async rsrc => { const { paRcpt } = new Function(rsrc + '; return {paRcpt};')(); const O = window.OREN, T = window.TAL, P = window.PDAY, DL = window.DAYLOG, d0 = O.today(), pool = T.dailyPool(), sl = ms => new Promise(f => setTimeout(f, ms));
+      const logged = new Set((((O.save.alog || {})[d0] || {}).e || []).map(x => x[1])), free = pool.filter(id => !/^ln-/.test(id) && id !== 'math' && !logged.has(id)), rm = free[0], em = free[1], out = {}, step0 = window.TAL_step;   // missions with no line in today's log (a logged one counts as done again)
+      const reset = () => { T.S().daily = { d: d0, t: ['math', rm, em], done: [1, 0, 0], ch: 'math', cr: [] }; O.realSave.set = O.realSave.set || {}; O.realSave.set.pc = []; O.realSave.pcA = {}; O.realSave.pcE = {}; O.realSave.pcN = {}; O.realSave.pcU = {};
+        localStorage.setItem('oren4-played', d0); document.getElementById('sPar').hidden = true; const c = DL.cur(); if (c && !c.end) DL.end('q'); };
+      const cmd = (i, k, a) => { O.realSave.set.pc.push({ i, k, a, d: d0, t: Date.now(), to: 'kid', by: 'ai' }); P.apply(); };
+      const rc = (a, c, extra) => { const set = { rcpt: { x: Object.assign({ id: 'x', a, s: 'sent', t: 1, c }, extra || {}) } }; paRcpt(set, d0, 5, O.realSave.pcA, O.realSave.pcU, O.realSave.pcE, O.realSave.pcN); paRcpt(set, d0, 6, O.realSave.pcA, O.realSave.pcU, O.realSave.pcE, O.realSave.pcN); return set.rcpt.x.s; };
+      const sv = O.realSave; window.TAL_step = () => {};
+      // 1 a drop of a mission that is not in the plan: the device took it, nothing happened -> failed
+      reset(); cmd('d1', 'drop', 'no-such-mission'); out.dropNoop = { pcA: !!sv.pcA.d1, pcE: !!sv.pcE.d1, pcN: !!sv.pcN.d1, s: rc('change_plan', 'd1') };
+      // 2 a drop that works -> applied
+      reset(); cmd('d2', 'drop', rm); out.dropOk = { pcE: !!sv.pcE.d2, pcN: !!sv.pcN.d2, plan: T.S().daily.t.slice(), s: rc('change_plan', 'd2') };
+      // 3 a skip with no mission playing -> failed
+      reset(); cmd('s0', 'now'); out.skipNone = { pcA: !!sv.pcA.s0, pcE: !!sv.pcE.s0, s: rc('skip_now', 's0') };
+      // 4 a skip that still waits (12 s): taken (pcA) but not applied; then the parent undoes it: the skip never happens, the undo applies, the skip receipt fails
+      reset(); DL.begin(rm); await sl(50); cmd('s1', 'now'); out.wait = { pend: !!P.pending(), pcA: !!sv.pcA.s1, pcE: !!sv.pcE.s1, pcN: !!sv.pcN.s1, s: rc('skip_now', 's1') };
+      cmd('u1', 'undo', 's1'); out.cancel = { pend: !!P.pending(), pcU: !!sv.pcU.s1, pcN: !!sv.pcN.s1, skip: rc('skip_now', 's1'), undo: rc('undo_action', 's1', { k: 'pc', cu: 'u1' }), doneRm: T.S().daily.done[1] };
+      // 5 a fired skip, undone before the next mission began: his mission is open again and the undo applies
+      reset(); DL.begin(rm); await sl(50); cmd('s2', 'now'); O.emit('tq', rm, true); for (let k = 0; k < 40 && !sv.pcE.s2; k++) await sl(100);
+      out.fired = { pcE: !!sv.pcE.s2, done: T.S().daily.done[1], s: rc('skip_now', 's2') }; cmd('u2', 'undo', 's2');
+      out.fired.back = T.S().daily.done[1]; out.fired.pcU = !!sv.pcU.s2; out.fired.undo = rc('undo_action', 's2', { k: 'pc', cu: 'u2' });
+      // 6 a fired skip undone too late (the next mission began): nothing restored, so the undo is failed, never applied
+      reset(); DL.begin(rm); await sl(50); cmd('s3', 'now'); O.emit('tq', rm, true); for (let k = 0; k < 40 && !sv.pcE.s3; k++) await sl(100); await sl(30); DL.begin(em); await sl(50); cmd('u3', 'undo', 's3');
+      out.late = { pcU: !!sv.pcU.s3, pcN: !!sv.pcN.u3, done: T.S().daily.done[1], undo: rc('undo_action', 's3', { k: 'pc', cu: 'u3' }) };
+      // 7 an undo of a command the device never ran (called off first): no effect to undo, the command is failed and the undo applies
+      reset(); O.realSave.set.pc.push({ i: 'd9', k: 'drop', a: rm, d: d0, t: Date.now(), to: 'kid', by: 'ai' }, { i: 'u9', k: 'undo', a: 'd9', d: d0, t: Date.now() + 1, to: 'kid', by: 'ai' }); P.apply();
+      out.called = { plan: T.S().daily.t.slice(), pcN: !!sv.pcN.d9, drop: rc('change_plan', 'd9'), undo: rc('undo_action', 'd9', { k: 'pc', cu: 'u9' }) };
+      window.TAL_step = step0; out.rm = rm; return out; }, rsrc);
+    const J = JSON.stringify(r);
+    ok('#2806 a drop of a mission that is not in the plan: the device took it but nothing happened -> pcN, receipt failed (not applied)', r.dropNoop.pcA && !r.dropNoop.pcE && r.dropNoop.pcN && r.dropNoop.s === 'failed', J);
+    ok('#2806 a drop that changes the plan: pcE and applied', r.dropOk.pcE && !r.dropOk.pcN && !r.dropOk.plan.includes(r.rm) && r.dropOk.s === 'applied', J);
+    ok('#2806 a skip with no mission playing: nothing happened -> failed', r.skipNone.pcA && !r.skipNone.pcE && r.skipNone.s === 'failed', J);
+    ok('#2806 a skip still waiting for its safe moment is taken but NOT applied (stays seen)', r.wait.pend && r.wait.pcA && !r.wait.pcE && !r.wait.pcN && r.wait.s === 'seen', J);
+    ok('#2806 undo of a waiting skip: the skip is cancelled (never happens), the undo applies, the skip receipt fails', !r.cancel.pend && r.cancel.pcU && r.cancel.pcN && r.cancel.skip === 'failed' && r.cancel.undo === 'applied' && r.cancel.doneRm === 0, J);
+    ok('#2806 a fired skip: effect seen (pcE), applied; undo before the next mission puts his mission back (done 2 -> 0) and applies', r.fired.pcE && r.fired.done === 2 && r.fired.s === 'applied' && r.fired.back === 0 && r.fired.pcU && r.fired.undo === 'applied', J);
+    ok('#2806 an undo of a fired skip that is too late restores nothing: no pcU, undo failed (never applied with nothing restored)', !r.late.pcU && r.late.pcN && r.late.done !== 0 && r.late.undo === 'failed', J);
+    ok('#2806 a command called off before the device ran it: the plan is unchanged, the command fails, its undo applies', r.called.plan.includes(r.rm) && r.called.pcN && r.called.drop === 'failed' && r.called.undo === 'applied', J); }
   await playingNoRows(b, errs);
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close(); L.finish('pday', res);

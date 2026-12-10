@@ -81,10 +81,12 @@ const safeBase=()=>!vis('#ov')&&!vis('#dlg')&&vis('#hud')&&!vis('#sPar')&&!docum
 H.blocking=()=>!!document.querySelector('.hlock');
 /* an activity has ended once its result window was closed, the screen changed, or (no result window) after a moment */
 const endSeen=()=>{if(!pend||pend.ready)return;if(vis('#ov')||vis('#dlg'))pend.ov=1;else if(pend.ov||performance.now()-pend.at>2500)pend.ready=1;};
-H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
+H.dropMsg=()=>{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}};/* #1366: the old-style set.msg is dropped, and its key goes from the save: at load and on a screen change, no longer every second */
+H.dropMsg();O.on('screen',H.dropMsg);
+H.check=()=>{endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
   if(remCheck(t))return;
   const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open){if(cfg().meals[open[0]]&&!cfg().off.meal)return showMeal(open[0]);r.meals[open[0]].e=t;r.meals[open[0]].p=1;O.persist();}   /* #1434 a pause that is not scheduled (any more) never holds the game: a reload frees it */
-  const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing'].includes(scr()),notPlay=!vis('#sPlay');
+  const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing','sWorld'].includes(scr())/* #3166 the world screen is a menu: a due meal/break shows at once */,notPlay=!vis('#sPlay');
   const m=mealDue();if(m&&(atEnd||menu||(notPlay&&t-mealAt(m,t)>5*60000)))return showMeal(m);
   const bd=breakDue();if(bd&&(atEnd||menu||(notPlay&&bd>5*60)))return showBreak();
   if(lqCheck(atEnd,menu))return;
@@ -185,7 +187,7 @@ function pzPanel(box,sec,re){const m=(T.S().set||{}).pz,on=pzOn(m),ok=on&&m.ok;
   const b=h('button','bigbtn sm hpzbtn','<span>'+(on?(ok?'המשך את המשחק':'ביטול'):'⏸️ הפסקה עכשיו')+'</span>');
   b.onclick=()=>{const t=now();T.S().set.pz=on?{on:0,t,to:'kid',by:O.dev}:{on:1,t,to:'kid',by:O.dev};O.persist();O.famNow&&O.famNow();sfx.yes&&sfx.yes(1);re&&re();};s.appendChild(b);}
 function remPanel(box,sec,re){const m=(T.S().set||{}).rem;
-  const s=sec(box,'🔔 תזכורת {{KID_NAME|ל}}','<div class="pnote">{{KID_NAME}} יראה תמונה גדולה וישמע אותה בקול — בסוף מה שהוא עושה עכשיו (עד דקה המתנה).</div>');
+  const s=sec(box,/*PA_PANEL*/{}.reminder.title,'<div class="pnote">{{KID_NAME}} יראה תמונה גדולה וישמע אותה בקול — בסוף מה שהוא עושה עכשיו (עד דקה המתנה).</div>');
   if(remOk(m)&&now()-m.at<REM_OLD){const st=h('div','pstat hremst');st.textContent=remStat(m);s.appendChild(st);}
   const w=h('div','popt','<span>מתי:</span>');[[0,'עכשיו'],[5,'5 דק׳'],[10,'10 דק׳'],[15,'15 דק׳'],[30,'30 דק׳']].forEach(([v,n])=>{const b=h('button','pchip'+(remWhen===v?' on':''),n);b.onclick=()=>{remWhen=v;re&&re();};w.appendChild(b);});s.appendChild(w);
   const g=h('div','pbig');Object.entries(REM).forEach(([k,x])=>{const b=h('button','bigbtn sm','<span>'+x.p+'</span>');b.onclick=()=>{const t=now();T.S().set.rem={k,at:t+remWhen*60000,t,to:'kid',by:O.dev};O.persist();O.famNow&&O.famNow();sfx.yes&&sfx.yes(1);re&&re();};g.appendChild(b);});s.appendChild(g);
@@ -197,23 +199,23 @@ function remPanel(box,sec,re){const m=(T.S().set||{}).rem;
   sb.onclick=()=>{const x=i.value.trim().slice(0,MSG_MAX);if(x)send(x);};
   const g2=h('div','hmsgtype');g2.append(i,sb);f.appendChild(g2);s.appendChild(f);
   /* #674: what an AI helper (MCP, docs/mcp-guide.md) sent or changed, newest first; shown only when there is something */
-  const ml=(T.S().set.mcpLog||[]).slice(-8).reverse();if(ml.length){const ai=h('div','pnote pmcplog','🤖 מה נשלח או שונה על ידי עוזר AI:');ml.forEach(x=>{const r=h('div','pstat');r.textContent=hm(x.t)+' · '+({send_message:'הודעה',send_reminder:'תזכורת',change_plan:'שינוי תוכנית',pause_today:'עצירה להיום',resume_today:'חזרה לרגיל'}[x.tool]||x.tool)+(x.x?' · '+x.x:'');ai.appendChild(r);});s.appendChild(ai);}}
+  const ml=(T.S().set.mcpLog||[]).slice(-8).reverse();if(ml.length){const ai=h('div','pnote pmcplog','🤖 מה נשלח או שונה על ידי עוזר AI:');ml.forEach(x=>{const r=h('div','pstat');r.textContent=hm(x.t)+' · '+(/*PA_LABELS*/{}[x.tool]||x.tool)+(x.x?' · '+x.x:'');ai.appendChild(r);});s.appendChild(ai);}}
 
 /* two big cards of other domains the kid did least today */
 const fresh=dm=>{if(dm==='math'||dm==='arcade')return true;const dd=T.S().daily||{},dt=(dd.t||[]).concat(dd.q||[]);return T.dailyPool().some(id=>H.domOf(id)===dm&&!dt.includes(id));};   /* #634 a domain with a mission he has not played today */
 function cards(ex){const r=day();return DOMS.filter(d=>d.id!==ex&&enabled(d.id)&&fresh(d.id)).map(d=>[d,(r.dom[d.id]|0)+Math.random()]).sort((a,b)=>a[1]-b[1]).slice(0,2).map(x=>x[0]);}
-function goDom(dm){close();sfx.pop&&sfx.pop(3);
+function goDom(dm,via){close();sfx.pop&&sfx.pop(3);
   const onPath=!!T.pathFirst&&!(T.S().set||{}).noDaily;   /* #834 the daily path only when the parent has it on */
   if(dm==='math'){const lv=T.nextLevel&&T.nextLevel();if(lv){if(onPath)T.pathFirst('math');else if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);}else O.showJourney();return;}
   if(dm==='arcade'){window.TAL_arcade(O.showMap);return;}
   const tl=T.S().tl,dt=[...(((T.S().daily||{}).t)||[]),...(((T.S().daily||{}).q)||[])];let pool=T.dailyPool().filter(id=>H.domOf(id)===dm).sort((a,b)=>((tl[a]||{}).n|0)-((tl[b]||{}).n|0));
   const nw=pool.filter(id=>!dt.includes(id));if(nw.length)pool=nw;   /* #634 not a mission he already played today */
   const id=pool.length?O.pick(pool.slice(0,3)):null;
-  if(id&&onPath){T.pathFirst(id);return;}   /* #834 a path step: first among the open ones, so "continue" after it stays on the path */
-  if(id){const d=T.dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);O.persist();}if(id)T.ACT[id].run(O.showMap);else O.showMap();}
+  if(id&&onPath){if(via&&O.evVia)O.evVia(via);T.pathFirst(id);return;}   /* #834 a path step: first among the open ones, so "continue" after it stays on the path */
+  if(id){const d=T.dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);O.persist();}if(id){if(via&&O.evVia)O.evVia(via);T.ACT[id].run(O.showMap);}else O.showMap();}
 H.goDom=goDom;
 function chooser(cls,dm,head,sub){const el=lock('htopic '+cls,`<div class="hfr"><span class="hav bob">${friend()}</span></div><h2>${head}</h2><div class="sub">${sub}</div>`);
-  const row=h('div','hcards');cards(dm).forEach(d=>{const b=h('button','dcard',`<span class="dic"><span>${d.e}</span></span><b>${d.n}</b>`);b.style.setProperty('--dc',d.c);b.onclick=()=>{O.evVia&&O.evVia('topic-card');goDom(d.id);};row.appendChild(b);});el.firstChild.appendChild(row);
+  const row=h('div','hcards');cards(dm).forEach(d=>{const b=h('button','dcard',`<span class="dic"><span>${d.e}</span></span><b>${d.n}</b>`);b.style.setProperty('--dc',d.c);b.onclick=()=>goDom(d.id,'topic-card');row.appendChild(b);});el.firstChild.appendChild(row);
   const o=h('button','bigbtn hcont','<span>לְהַמְשִׁיךְ לְשַׂחֵק</span>');o.onclick=()=>{sfx.pop&&sfx.pop(1);close();after();};el.firstChild.appendChild(o);   /* #1725 straight back to what he was doing */
   sfx.star&&sfx.star(0);say(head+' '+sub+T.choiceSay(el,'.hcards b,.hcont span:last-child'));return el;}
 /* #1725 once per domain per day, never a lock: the friend asks, the big button goes on */

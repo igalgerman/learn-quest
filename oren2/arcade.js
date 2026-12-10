@@ -30,7 +30,15 @@ const later=f=>setTimeout(f,D(700));
 /* ---------- shared game frame ---------- */
 let cur=null;
 let AT=null;/* #1728 when the round on screen began: finish() reports the seconds */
-function frame(id,title){const gm=G(id);AT={id,t:Date.now()};O.setScreen('sTal','final',()=>{if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
+/* #3122 a round left before its end writes one mleft with the seconds played and why (back; another screen, a hidden tab or the time limit are told apart by O.leaveWhy) */
+function leaveRound(why,keep){if(!AT)return;const a=AT;if(!a.left&&O.track)O.track('mleft',{m:'arc-'+a.id,sec:Math.min(7200,Math.max(0,Math.round((Date.now()-a.t)/1000))),why});if(keep)a.left=1;else AT=null;}
+const roundGone=()=>{if(AT)leaveRound(O.leaveWhy?O.leaveWhy.take():'other');};
+/* the round is gone when another screen replaced it (checked right after the screen change) */
+const roundCheck=()=>setTimeout(()=>{const sc=document.getElementById('sTal');if(AT&&(!sc||sc.hidden||!sc.querySelector('.arc.game')))roundGone();},0);
+['screen','hub','group','map'].forEach(e=>O.on(e,id=>{if(AT&&!(e==='screen'&&id==='sTal'))roundCheck();}));
+/* a hidden tab or the time limit is written at once (the round may go on later: it keeps one clock, a new start time when the tab comes back) */
+let subbed=0;const subRound=()=>{if(subbed||!O.leaveWhy)return;subbed=1;O.leaveWhy.sub(w=>{if(!AT)return;if(w==='visible'){if(AT.left){AT.left=0;AT.t=Date.now();}}else leaveRound(w,1);});};
+function frame(id,title){const gm=G(id);subRound();AT={id,t:Date.now()};O.setScreen('sTal','final',()=>{leaveRound('back');if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
   const s=$('#sTal');s.innerHTML='';const box=h('div','arc game');box.style.setProperty('--nc',gm.c);
   const top=h('div','gtop',`<div class="rule">${title||''}</div><div class="gstat"><span class="sc">⭐ <b>0</b></span><span class="tm"></span></div>`);
   const field=h('div','field');box.append(top,field);s.appendChild(box);
@@ -41,7 +49,11 @@ function countdown(F,go){const c=h('div','cdown');F.field.appendChild(c);let n=3
 function finish(id,score,stars,extra){if(cur){cur.stop();cur=null;}T.setKey(null);const a=A();if(!brk)adapt(id,stars);/* #426: no records, the stars are the reward */
   a.plays=(a.plays|0)+1;const sec=AT&&AT.id===id?Math.min(7200,Math.max(0,Math.round((Date.now()-AT.t)/1000))):0;if(O.track)O.track('mend',{m:'arc-'+id,dur:sec,st:stars,sc:score|0});/* #1073 the end of the game: its length, stars, score */T.record('arc-'+id,stars,{b:score,sec});AT=null;
   if(brk){T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:brkEnd});return;}/* #428 a break: one round, then back to the story */
-  T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:()=>openArcade(),again:()=>start(id)});}
+  /* #2391 practice is offered after a loss only (one star): "again" then starts an obstacles-only round, "continue" skips it (no new button) */
+  const pr=PRACTICE[id]&&stars<=1;
+  T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,extra:pr?`<div class="sub">${PRQ}</div>`:'',stars,gems:0,back:()=>openArcade(),again:()=>pr?PRACTICE[id]():start(id,true)});
+  if(pr){try{O.say(PRQ);}catch(e){}}}   /* the offer is spoken too: a child who cannot read yet hears it */
+const PRACTICE={};const PRQ='רוֹצֶה לְהִתְאַמֵּן עַל הַמִּכְשׁוֹלִים?';T.addSay&&T.addSay([PRQ]);
 /* #351 difficulty: a level 0..CAP per game (not the record). 3 stars -> one step up, 1 star -> one step down; wider numbers (1-20) only after 3 good rounds in a row */
 const CAP=4;
 const tune=id=>{const a=A(),l=brk?0:Math.max(0,Math.min(CAP,(a.lv||{})[id]|0)),w=!brk&&((a.gr||{})[id]|0)>=3;/* #428 a break round: the calm base level */
@@ -285,14 +297,14 @@ window.__tower={TW,TWL,twMake,twStep,twFriend};
 const RUN={balloon,soccer,basket,swim,mole,frog,tower};
 /* #667 a game in its own pack file adds its cabinet here (pinball.js) */
 T.arcAdd=(gm,fn)=>{if(G(gm.id))return;GAMES.push(gm);RUN[gm.id]=fn;T.addChoices&&T.addChoices([gm.n]);};
-T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;}};
-function start(id){T.setKey(null);if(O.evMission)O.evMission('arc-'+id);/* #1073 an arcade game is its own mission in the log (it was filed under the previous one) */RUN[id]();}
+T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;},practice:PRACTICE};
+function start(id,again){T.setKey(null);if(O.evMission)O.evMission('arc-'+id);/* #1073 an arcade game is its own mission in the log (it was filed under the previous one) */RUN[id](!!again);}
 /* #428 a short break in the day's path: ONE round of the game the friend picked, then next() (back to the story) */
 let brk=null;
 function brkEnd(){const n=brk&&brk.next;brk=null;if(n)n();}
 function breakRound(id,next){id=G(id)?id:GAMES[0].id;brk={next:next||O.showMap,id};start(id);}
 /* pack games (chase.js) join the hall through this small kit */
-T.arcReg=(g,fn)=>{if(!G(g.id)){GAMES.push(g);RUN[g.id]=fn;}};T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;}};
+T.arcReg=(g,fn)=>{if(!G(g.id)){GAMES.push(g);RUN[g.id]=fn;}};T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;},practice:PRACTICE};
 T.arcBreak=breakRound;T.arcGames=GAMES;
 /* #668 a pack file adds its own cabinet: T.arcPack.add(gameInfo, run) (airhockey.js) */
 T.arcPack={add:(gm,fn)=>{if(G(gm.id))return;GAMES.push(gm);RUN[gm.id]=fn;T.addChoices&&T.addChoices([gm.n]);},frame,countdown,finish,tune,setCur:c=>{cur=c;}};

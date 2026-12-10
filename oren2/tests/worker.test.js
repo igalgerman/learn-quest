@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // The Cloudflare worker bundle (cf/dist/_worker.js): page, icons, manifest and the family save API, with a fake KV.
 const L = require('./lib');
 const path = require('path');
@@ -88,6 +89,10 @@ const path = require('path');
   ok('list stored', (await (await f('/api/tts/list', { method: 'POST', body: JSON.stringify(['שָׁלוֹם', 'שָׁלוֹם', ' אַחַת ']) })).json()).n === 2);
   const lu = (await (await f('/api/tts/list')).json()).urls;
   ok('list gives the game URLs with the audio version', lu.length === 2 && lu[0] === '/api/tts?t=' + encodeURIComponent('שָׁלוֹם') + '&v=he-IL-Chirp3-HD-Kore&r=0.9&k=1');
+  // #3056: one stored sentence with a lone surrogate must not make the whole list answer 503 (URI malformed)
+  await f('/api/tts/list', { method: 'POST', body: JSON.stringify(['שָׁלוֹם', 'bad\ud800x']) });
+  const lb = await f('/api/tts/list'); const lbj = await lb.json();
+  ok('list with a lone-surrogate sentence answers 200, skips it and counts it', lb.status === 200 && lbj.urls.length === 1 && lbj.skipped === 1 && lbj.urls[0] === lu[0], lb.status + ' ' + JSON.stringify(lbj).slice(0, 120));
   // English game voice (Despina 0.85): pregen and the download list take {t,v,r} items; the cache key matches the client URL
   const EN = { t: 'A. apple', v: 'en-US-Chirp3-HD-Despina', r: 0.85 };
   const pe = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: [EN, { t: 'x', v: 'evil' }] }) })).json();
@@ -314,6 +319,7 @@ const path = require('path');
     await f('/api/tts/stats', { method: 'POST', body: JSON.stringify({ days: { [d]: { google: 8, browser: 1 } }, ev: [{ d, r: 'artifact-host', k: 'x', ms: 8000, h: 'a.claudeusercontent.com' }] }) });
     ok('stats: bad batches rejected', (await f('/api/tts/stats', { method: 'POST', body: '{"days":1}' })).status === 400 && (await f('/api/tts/stats', { method: 'POST', body: JSON.stringify({ days: {}, ev: [{ d, r: 'evil' }] }) })).status === 400 && (await f('/api/tts/stats', { method: 'POST', body: JSON.stringify({ days: { x: { google: 1 } } }) })).status === 400 && (await f('/api/tts/stats', { method: 'DELETE' })).status === 405);
     ok('stats: a foreign Origin is refused, claude/pages hosts and no Origin pass (#1038)', (await f('/api/tts/stats', { method: 'POST', headers: { origin: 'https://evil.example' }, body: JSON.stringify(B) })).status === 403 && (await f('/api/tts/stats', { method: 'POST', headers: { origin: 'https://x.claudeusercontent.com' }, body: JSON.stringify({ days: {}, ev: [] }) })).status === 200);
+    ok('stats: only our own pages.dev site (and its previews) passes, another project does not (#2854)', (await f('/api/tts/stats', { method: 'POST', headers: { origin: 'https://other-proj.pages.dev' }, body: JSON.stringify(B) })).status === 403 && (await f('/api/tts/stats', { method: 'POST', headers: { origin: 'https://ab12.oren-game.pages.dev' }, body: JSON.stringify({ days: {}, ev: [] }) })).status === 200 && (await f('/api/tts/stats', { method: 'POST', headers: { origin: 'https://oren-game.pages.dev' }, body: JSON.stringify({ days: {}, ev: [] }) })).status === 200);
     const sj = await (await f('/api/tts/stats?json')).json(); const t0 = sj.find(x => x.d === d) || {};
     ok('stats: per day sentences, Google vs browser, by reason', t0.total === 51 && t0.n.google === 48 && t0.n.browser === 3 && t0.r['no-audio'] === 1 && t0.r.timeout === 1 && t0.r['artifact-host'] === 1 && t0.ev.length === 3 && t0.ev[0].k === 'שָׁלוֹם', JSON.stringify(t0));
     ok('stats: browser share in percent', Math.abs(t0.browserPct - 5.9) < 0.05, JSON.stringify(t0.browserPct));

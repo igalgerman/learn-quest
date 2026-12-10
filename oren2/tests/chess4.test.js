@@ -1,5 +1,5 @@
 // Chess course part 4 (#1750): the chess world map, the friend at 6 levels, the daily puzzle, playing with Dad/Mom, the parent day view.
-// Part A (node): the bot levels (legal at every level, stronger levels play better), the level rule (up after 2 wins, down after 3 losses), the after-game review.
+// Part A (node): the bot levels (legal at every level, stronger levels play better), the level rule (up after 2 wins, down after 2 losses), the after-game review.
 // Part B (browser): the map (one entry in the building, islands, the next step, locks, stickers), the daily puzzle (from finished chapters, a missed one comes back),
 //   two players on one device (turns alternate legally, hints only for the kid on request), the game vs the friend (level up/down, the review), the parent day view.
 // Usage: node tests/chess4.test.js [desktop|phone]     SHOTS=<dir> saves screenshots there.
@@ -19,9 +19,9 @@ const LA = E.levelAfter;
 ok('6 bot levels', E.BOT_MAX === 6);
 { let z = { gl: 1 }; z = LA(z, 'win'); const one = z.gl; z = LA(z, 'win');
   ok('level up after 2 wins (1 win is not enough), the counts start again', one === 1 && z.gl === 2 && z.gw === 0 && z.gls === 0, JSON.stringify(z)); }
-{ let z = { gl: 3 }; z = LA(z, 'lose'); z = LA(z, 'lose'); const two = z.gl; z = LA(z, 'lose');
-  ok('level down after 3 losses (2 are not enough)', two === 3 && z.gl === 2 && z.gls === 0, JSON.stringify(z)); }
-ok('a draw changes nothing', JSON.stringify(LA({ gl: 4, gw: 1, gls: 2 }, 'draw')) === JSON.stringify({ gl: 4, gw: 1, gls: 2 }));
+{ let z = { gl: 3 }; z = LA(z, 'lose'); const two = z.gl; z = LA(z, 'lose');
+  ok('level down after 2 losses (1 is not enough, #2686)', two === 3 && z.gl === 2 && z.gls === 0, JSON.stringify(z)); }
+ok('a draw changes nothing', JSON.stringify(LA({ gl: 4, gw: 1, gls: 1 }, 'draw')) === JSON.stringify({ gl: 4, gw: 1, gls: 1 }));
 { let z = { gl: 6 }; for (let k = 0; k < 6; k++) z = LA(z, 'win'); let y = { gl: 1 }; for (let k = 0; k < 9; k++) y = LA(y, 'lose');
   ok('the level stays between 1 and 6', z.gl === 6 && y.gl === 1, JSON.stringify([z, y])); }
 ok('an old save (level 0 or missing) starts at level 1', LA({}, 'draw').gl === 1 && LA(undefined, 'win').gl === 1);
@@ -56,6 +56,29 @@ ok('level 6 sees a knight fork (wins the queen two moves later), level 1 does no
   ok('review: a missed free capture -> next time look for a piece to take for free', E.gameReview([{ p: p4, m: m4 }]).tip === 'cap');
   ok('review: a quiet game has a good moment and the general tip (develop, castle)', (() => { const p = E.fromFEN(E.START), m = find(p, 'e2e4'); const q = E.gameReview([{ p, m }]); return q.best && q.best.m === m && q.tip === 'dev'; })()); }
 
+// ---- A4. #2382 the practice bank: small starting positions, each legal and playable; picked by chapter ----
+{ const PR = E.PRACTICE, kingOf = (b, k) => b.indexOf(k);
+  ok('practice bank: 6 to 8 small positions', Array.isArray(PR) && PR.length >= 6 && PR.length <= 8, String(PR && PR.length));
+  const bad = [];
+  for (const z of PR) { const p = E.fromFEN(z.fen), K = p.b.filter(x => x === 'K').length, k = p.b.filter(x => x === 'k').length, n = p.b.filter(Boolean).length;
+    const opKing = kingOf(p.b, 'k'), why = [];
+    if (K !== 1 || k !== 1) why.push('kings'); if (p.t !== 'w') why.push('side'); if (n > 10) why.push('not small');
+    if (opKing >= 0 && E.attacked(p.b, opKing, 'w')) why.push('black in check');
+    if (!E.legal(p).length) why.push('no legal move'); if (E.status(p) === 'mate' || E.status(p) === 'stale') why.push('already over');
+    if (!E.ENDG_IDS.includes(z.ch)) why.push('unknown chapter');
+    const bm = E.botPick(E.make(p, E.legal(p)[0]), 1, rr); if (E.legal(E.make(p, E.legal(p)[0])).length && !bm) why.push('bot has no reply');
+    if (why.length) bad.push(z.fen + ': ' + why.join(',')); }
+  ok('practice bank: every position loads via fromFEN, is legal and playable (white to move, a move exists, the bot answers)', bad.length === 0, bad.join(' | '));
+  const pcs = z => z.fen.split(' ')[0].replace(/[^A-Za-z]/g, '');
+  ok('practice bank: covers king+pawn vs king, rook vs pawn, an extra queen', PR.some(z => pcs(z).split('').sort().join('') === 'KPk') && PR.some(z => /R/.test(pcs(z)) && /p/.test(pcs(z)) && !/P/.test(pcs(z))) && PR.some(z => /Q/.test(pcs(z)) && !/q/.test(pcs(z)) && /p/.test(pcs(z))));
+  const chs = [...new Set(PR.map(z => z.ch))];
+  ok('practice picks by chapter: every chapter of the bank returns only its own positions', chs.length >= 3 && chs.every(c => { for (let k = 0; k < 8; k++) if (E.practicePick(c, rr).ch !== c) return false; return true; }), chs.join());
+  ok('practice picks by chapter: an unknown chapter falls back to a position of the bank', PR.includes(E.practicePick('chess-nope', rr)));
+  // the saved game: a save holds only the position and the move count
+  ok('resume save: toSave keeps exactly the FEN and the move count', (() => { const p = E.make(E.fromFEN(E.START), find(E.fromFEN(E.START), 'e2e4')); const s = E.toSave(p); return JSON.stringify(Object.keys(s).sort()) === '["fen","n"]' && s.fen === E.toFEN(p) && s.n === 1; })());
+  ok('resume save: loadSave restores the same position and move count; garbage gives nothing', (() => { let p = E.fromFEN(E.START); for (const m of ['e2e4', 'e7e5', 'g1f3']) p = E.make(p, find(p, m)); const q = E.loadSave(E.toSave(p)); return E.toFEN(q) === E.toFEN(p) && q.ply === 3 && E.loadSave({ fen: 'x', n: 1 }) === null && E.loadSave(null) === null && E.loadSave({ fen: E.START, n: -4 }) === null; })());
+}
+
 const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת]/g) || []).length > 1 && !/[ְ-ׇ]/.test(w));
 
 (async () => {
@@ -66,7 +89,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; });
   const ovOpen = () => p.evaluate(() => !document.querySelector('#ov').hidden);
   const shot = async name => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, `chess4-${name}-${L.variant}.png`) }); };
-  const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id);
+  const open = async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id); if (id === 'chess-play') await p.evaluate(() => { const b = document.querySelector('#sTal .czstart button'); if (b) b.click(); }); };
   const reset = () => p.evaluate(() => { const S = window.TAL.S(); S.tl = {}; S.cz = { mv: 0, mate: 1 }; });
 
   // ---- kid text: nikud, no digits, positive ----
@@ -81,7 +104,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('the building shows ONE chess entry: the chess world (the course steps open from the map)', menu.join() === 'chess-world', menu.join('|'));
   await open('chess-world'); await L.sleep(150);
   const m0 = await p.evaluate(() => ({ isl: [...document.querySelectorAll('#sTal .czisl .czih b')].map(x => x.textContent), stones: document.querySelectorAll('#sTal .czstone').length, open: [...document.querySelectorAll('#sTal .czstone:not(.shut)')].map(x => x.dataset.id), next: [...document.querySelectorAll('#sTal .czstone.next')].map(x => x.dataset.id), say: String(window.OREN.sayNow || '') }));
-  ok('map: four islands in order (basics, tactics, endgames, games), 21 stones', m0.isl.join() === 'אִי הַיְּסוֹדוֹת,אִי הַתַּכְסִיסִים,אִי הַסִּיּוּמִים,אִי הַמִּשְׂחָקִים' && m0.stones === 21, JSON.stringify(m0));
+  ok('map: four islands in order (basics, tactics, endgames, games), 28 stones', m0.isl.join() === 'אִי הַיְּסוֹדוֹת,אִי הַתַּכְסִיסִים,אִי הַסִּיּוּמִים,אִי הַמִּשְׂחָקִים' && m0.stones === 28, JSON.stringify(m0));
   ok('map, new player: only the first step is open and it is the one glowing "next" stone, spoken', m0.open.join() === 'chess-board' && m0.next.join() === 'chess-board' && m0.say.includes('הַלּוּחַ וְהַכֵּלִים'), JSON.stringify(m0));
   await shot('map-new');
   await p.evaluate(() => window.CHESS.cur.stone('chess-fork').click()); await L.sleep(100);
@@ -154,7 +177,23 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
   ok('two players: the kid\'s mate ends the game with "you won", recorded', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('נִצַּחְתָּ') && (window.TAL.S().tl['chess-duo'] || {}).n >= 1));
 
-  // ---- B4. the game vs the friend: level up after 2 wins, down after 3 losses, the review after the game ----
+  // #2686 K1: a game against the friend also ends by itself as a draw after 30 moves each (a saved game at move 58, one more move each)
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const z = window.CHESS.ST(); z.rs = { fen: 'k7/8/8/8/8/8/P7/K7 w - -', n: 58 }; window.TAL.ACT['chess-play'].run(() => {}); }); await L.sleep(150);
+  await p.evaluate(() => { const b = document.querySelector('#sTal .czresume button'); if (b) b.click(); }); await L.sleep(150);
+  ok('the friend game: the limit is 60 plies', await p.evaluate(() => window.CHESS.GAME_MAX_PLY === 60));
+  await p.evaluate(() => { const C = window.CHESS, E = C.ENG, c = C.cur; c.play(E.legal(c.pos).find(m => E.sqName(m.f) === 'a1' && E.sqName(m.t) === 'b1')); });
+  for (let k = 0; k < 60 && !(await ovOpen()); k++) { if (await p.evaluate(() => !!(window.CHESS.cur && window.CHESS.cur.best))) await p.evaluate(() => window.CHESS.solve()); await L.sleep(80); }
+  ok('the friend game: a long game ends by itself as a draw after 30 moves each', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('תֵּיקוּ')));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+
+  // two players: a game cannot drag on, after 30 moves each it ends as a draw (K1 #2585)
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['chess-duo'].run(() => {}); }); await L.sleep(150);
+  await p.evaluate(() => { const C = window.CHESS, c = C.cur, sq = C.ENG.sqOf; for (let k = 0; k < 15; k++) for (const [a, z] of [['g1', 'f3'], ['g8', 'f6'], ['f3', 'g1'], ['f6', 'g8']]) { c.tap(sq(a)); c.tap(sq(z)); } });
+  for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
+  ok('two players: a long game ends by itself as a draw after 30 moves each', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('תֵּיקוּ')));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+
+  // ---- B4. the game vs the friend: level up after 2 wins, down after 2 losses, the review after the game ----
   const game = async res => { await open('chess-play'); await L.sleep(100);
     await p.evaluate(r => { const C = window.CHESS, E = C.ENG; C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'e2' && E.sqName(m.t) === 'e4')); }, res); await L.sleep(120);
     for (let k = 0; k < 20 && (await p.evaluate(() => window.CHESS.cur && window.CHESS.cur.pos && window.CHESS.cur.pos.t !== 'w')); k++) await L.sleep(60);
@@ -167,14 +206,14 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   const g2 = await game('win');
   ok('level: 1 win keeps level 1, the 2nd win goes up to 2 and the card says so', g1.gl === 1 && g2.gl === 2 && g2.sub.includes('עָלִיתָ שָׁלָב'), JSON.stringify([g1.gl, g2.gl]));
   await shot('level-up');
-  const l1 = await game('lose'), l2 = await game('lose'), l3 = await game('lose');
-  ok('level: 2 losses keep it, the 3rd goes down (positive words on the card)', l1.gl === 2 && l2.gl === 2 && l3.gl === 1 && l3.sub.includes('בְּנַחַת') && l3.sub.includes('הֶחָבֵר נִצֵּחַ'), JSON.stringify([l1.gl, l2.gl, l3.gl]));
-  ok('the friend plays at the saved level (level 6 = the strongest)', await p.evaluate(async () => { window.CHESS.ST().gl = 6; window.TAL.ACT['chess-play'].run(() => {}); const l = window.CHESS.cur.lvl; window.CHESS.ST().gl = 1; return l === 6; }));
+  const l1 = await game('lose'); const l2 = await game('lose');
+  ok('level: 1 loss keeps it, the 2nd goes down (positive words on the card, #2686)', l1.gl === 2 && l2.gl === 1 && l2.sub.includes('בְּנַחַת') && l2.sub.includes('הֶחָבֵר נִצֵּחַ'), JSON.stringify([l1.gl, l2.gl]));
+  ok('the friend plays at the saved level (level 6 = the strongest)', await p.evaluate(async () => { window.CHESS.ST().gl = 6; window.TAL.ACT['chess-play'].run(() => {}); document.querySelector('#sTal .czstart button').click(); const l = window.CHESS.cur.lvl; window.CHESS.ST().gl = 1; return l === 6; }));
   await p.evaluate(() => { window.CHESS.ST().gl = 2; });
 
   // ---- B5. the parent day view ----
   const pv = await p.evaluate(() => { const box = document.createElement('div'); const secs = []; window.PDAY.view(box, { sec: (b, t, html) => { secs.push(t + '|' + (html || '')); const d = document.createElement('div'); d.innerHTML = html || ''; b.appendChild(d); return d; } }); const s = secs.find(x => x.startsWith('שחמט|')) || ''; const d = document.createElement('div'); d.innerHTML = s; return d.textContent; });
-  ok('parent day view: the chess level, the games vs the friend that day (with wins), the chapters done', pv.includes('רמת המשחק מול החבר: 2 מתוך 6') && pv.includes('משחקים מול החבר ביום הזה: 5 (ניצחונות: 2)') && pv.includes('פרקים שהושלמו: 19 מתוך 19'), pv);
+  ok('parent day view: the chess level, the games vs the friend that day (with wins), the chapters done', pv.includes('רמת המשחק מול החבר: 2 מתוך 6') && pv.includes('משחקים מול החבר ביום הזה: 4 (ניצחונות: 2)') && pv.includes('פרקים שהושלמו: 19 מתוך 19'), pv);
   // ---- C. #2208 Thinking Games World: a new peer of the thinking tower, a hub with Chess first, nothing starts by itself ----
   const tw = await p.evaluate(() => { const T = window.TAL, th = T.BUILD.find(b => b.id === 'think'), g = T.BUILD.find(b => b.id === 'games'), grp = T.GROUPS.find(x => x.ids.includes('think'));
     return { thinkActs: th.acts.map(a => a.id).join(), thinkName: th.name, games: !!g, same: !!grp && grp.ids.includes('games'), order: grp ? grp.ids.indexOf('games') - grp.ids.indexOf('think') : 0 }; });
@@ -210,6 +249,169 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   res.push(W.walkLine('#2208 Something else > Explore > Thinking Games World > Chess works with an active daily path, progress kept', wp));
   await p.click('#btnBack');
   ok('#2208 Back from the chess map returns to the Games hub, then to the Explore list', await p.evaluate(() => !!document.querySelector('#sTal .gameshub')) && (await p.click('#btnBack'), await p.evaluate(() => !!document.querySelector('#sTal .dall'))));
+  // ---- B5. #2268 play events: moves (legal or not, who), the position shown and chosen, wrong answers, hints with timing, game start / end / leave, the mode. Synthetic play only, each event once. ----
+  const EK = ['cmove', 'cshow', 'cwrong', 'chint', 'cgame'];
+  const evs = () => p.evaluate(ks => window.__EV.buf.filter(e => ks.includes(e.k)).map(e => Object.assign({}, e)), EK);
+  const ev0 = async () => { const n = (await evs()).length; return async () => (await evs()).slice(n); };
+  const sel = (a, k, o = {}) => a.filter(e => e.k === k && Object.keys(o).every(x => e[x] === o[x]));
+  { // lesson: the opening lesson shows position o0, a wrong (legal but not asked) move is logged, then the right one; one wrong answer for the question
+    const get = await ev0(); await open('chess-open'); await L.sleep(150);
+    await p.evaluate(() => { const c = window.CHESS.cur, el = c.el, t = s => el.querySelector(`[data-s="${window.CHESS.ENG.sqOf(s)}"]`); t('e2').click(); t('e3').click(); });
+    await L.sleep(100); await p.evaluate(() => window.CHESS.cur.solve()); await L.sleep(100);
+    const a = await get();
+    ok('#2268 lesson: the opening position is logged as shown once (id only), mode lesson', sel(a, 'cshow', { po: 'o0', md: 'lesson', ls: 'chess-open' }).length === 1, JSON.stringify(a));
+    ok('#2268 lesson: each tap that moves is one cmove with piece, squares and the position id; the wrong choice and the right choice both there', sel(a, 'cmove', { po: 'o0', md: 'lesson', ok: 1, by: 'k', pc: 'p', fr: 'e2', to: 'e3' }).length === 1 && sel(a, 'cmove', { po: 'o0', ok: 1 }).length === 2, JSON.stringify(sel(a, 'cmove')));
+    ok('#2268 lesson: one wrong answer is logged once for the question', sel(a, 'cwrong', { q: 0, n: 1 }).length === 1, JSON.stringify(sel(a, 'cwrong')));
+    await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+  }
+  { // two players: an illegal tap, a hint (timing), moves by the kid and by the adult, start
+    const get = await ev0(); await open('chess-duo'); await L.sleep(150);
+    await p.evaluate(() => { const C = window.CHESS, c = C.cur, sq = C.ENG.sqOf; c.tap(sq('e2')); c.tap(sq('e5')); c.hint(); c.tap(sq('e2')); c.tap(sq('e4')); c.tap(sq('e7')); c.tap(sq('e5')); });
+    const a = await get();
+    ok('#2268 duo: one start in mode duo', sel(a, 'cgame', { a: 'start', md: 'duo' }).length === 1, JSON.stringify(sel(a, 'cgame')));
+    ok('#2268 duo: the illegal tap is one cmove ok:0, the two legal moves are ok:1 by the kid then by the adult', sel(a, 'cmove', { md: 'duo', ok: 0, pc: 'p' }).length === 1 && sel(a, 'cmove', { md: 'duo', ok: 1, by: 'k', fr: 'e2', to: 'e4' }).length === 1 && sel(a, 'cmove', { md: 'duo', ok: 1, by: 'a', fr: 'e7', to: 'e5' }).length === 1, JSON.stringify(sel(a, 'cmove')));
+    ok('#3129 duo: hint kind in hk, start offered/chosen', sel(a, 'chint', { md: 'duo', hk: 'g' }).length === 1 && sel(a, 'cgame', { a: 'start', md: 'duo', of: 'w', ch: 'w' }).length === 1, JSON.stringify(a));
+    const h = sel(a, 'chint', { md: 'duo' });
+    ok('#2268 duo: the hint request is one chint with its timing in seconds', h.length === 1 && typeof h[0].sec === 'number' && h[0].sec >= 0 && h[0].sec < 30, JSON.stringify(h));
+    await open('chess-world'); await L.sleep(1600);
+    const b = await get();
+    ok('#2268 duo: leaving before the end is one leave event (no end)', sel(b, 'cgame', { a: 'leave', md: 'duo' }).length === 1 && sel(b, 'cgame', { a: 'end' }).length === 0, JSON.stringify(sel(b, 'cgame')));
+    await open('chess-duo'); await L.sleep(150);
+    await p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+    await L.sleep(100);
+    const c = await get();
+    ok('#3122 a hidden tab in a chess game is one leave event with reason hidden', sel(c, 'cgame', { a: 'leave', md: 'duo', why: 'hidden' }).length === 1, JSON.stringify(sel(c, 'cgame')));
+    await p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); window.OREN.emit('timeup', 'time'); });
+    await L.sleep(100);
+    const e2 = await get();
+    ok('#3122 the time limit in a chess game is one leave event with reason timeout', sel(e2, 'cgame', { a: 'leave', md: 'duo', why: 'timeout' }).length === 1, JSON.stringify(sel(e2, 'cgame')));
+    ok('#3129 leave carries the material balance as one number', typeof sel(b, 'cgame', { a: 'leave', md: 'duo' })[0].mt === 'number', JSON.stringify(sel(b, 'cgame')));
+    ok('#3122 the leave event says why (another screen: other)', sel(b, 'cgame', { a: 'leave', md: 'duo', why: 'other' }).length === 1, JSON.stringify(sel(b, 'cgame')));
+  }
+  { // game vs the friend: start with the level, the kid's move, the friend's reply (by f), the hint, the outcome once
+    const get = await ev0(); await open('chess-play'); await L.sleep(150);
+    await p.evaluate(() => { const C = window.CHESS, E = C.ENG; C.cur.hint(); C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'e2' && E.sqName(m.t) === 'e4')); });
+    for (let k = 0; k < 30 && (await p.evaluate(() => window.CHESS.cur.pos.t !== 'w')); k++) await L.sleep(60);
+    await p.evaluate(() => window.CHESS.cur.end('win')); await L.sleep(100);
+    const a = await get();
+    ok('#2268 game: one start (mode game, with the level) and one end with the result, the number of kid moves and hints', sel(a, 'cgame', { a: 'start', md: 'game' }).length === 1 && typeof sel(a, 'cgame', { a: 'start' })[0].lv === 'number' && sel(a, 'cgame', { a: 'end', md: 'game', res: 'win', mv: 1, hn: 1 }).length === 1, JSON.stringify(sel(a, 'cgame')));
+    ok('#2268 game: the kid\'s move is by k, the friend\'s reply is one cmove by f', sel(a, 'cmove', { md: 'game', by: 'k', ok: 1 }).length === 1 && sel(a, 'cmove', { md: 'game', by: 'f', ok: 1 }).length === 1, JSON.stringify(sel(a, 'cmove')));
+    ok('#3129 game: the hint keeps its kind in hk (g), the event kind k stays chint', sel(a, 'chint', { md: 'game', hk: 'g' }).length === 1, JSON.stringify(sel(a, 'chint')));
+    ok('#3129 game: the start says what was offered and chosen (ids only)', sel(a, 'cgame', { a: 'start', md: 'game', of: 'w', ch: 'w', st: 'n' }).length === 1, JSON.stringify(sel(a, 'cgame')));
+    ok('#3129 game: the end carries the material balance as one number', typeof sel(a, 'cgame', { a: 'end', md: 'game' })[0].mt === 'number', JSON.stringify(sel(a, 'cgame')));
+    ok('#2268 game: one hint with timing', sel(a, 'chint', { md: 'game' }).length === 1, JSON.stringify(sel(a, 'chint')));
+    ok('#3129 game: a win carries no draw reason', sel(a, 'cgame', { a: 'end', md: 'game' })[0].dr === undefined, JSON.stringify(sel(a, 'cgame')));
+    { const get2 = await ev0(); await open('chess-play'); await L.sleep(150); await p.evaluate(() => window.CHESS.cur.end('draw', 'st')); await L.sleep(100);
+      const d = await get2(); ok('#3129 game: a draw end carries the draw reason (id only) and the material', sel(d, 'cgame', { a: 'end', res: 'draw', dr: 'st' }).length === 1 && typeof sel(d, 'cgame', { a: 'end' })[0].mt === 'number', JSON.stringify(sel(d, 'cgame'))); }
+    ok('#2268 events carry ids and numbers only (no Hebrew text)', a.every(e => !/[\u0590-\u05ff]/.test(JSON.stringify(e))), JSON.stringify(a.slice(0, 3)));
+    await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+  }
+
+  // ---- E. #2382 small practice positions and the game in progress (resume) ----
+  await reset(); await p.evaluate(() => { const C = window.CHESS; ['chess-board', 'chess-moves', 'chess-mini', 'chess-capture', 'chess-check', 'chess-mate', 'chess-open'].forEach(id => window.TAL.record(id, 2)); C.ST().mv = 6; });
+  const fenOf = () => p.evaluate(() => window.CHESS.ENG.toFEN(window.CHESS.cur.pos));
+  const pr0 = await p.evaluate(() => { const C = window.CHESS; return { ch: C.practiceCh(), open: window.TAL.ACT['chess-practice'].avail(), isl: C.ISL[3].ids.join(), name: window.TAL.ACT['chess-practice'].name }; });
+  ok('practice: opens after the opening lesson, sits on the games island, nothing on the daily path', pr0.open && pr0.isl === 'chess-play,chess-practice,chess-duo,chess-safe,chess-rescue,chess-compare,chess-replay' && await p.evaluate(() => !window.TAL.dailyPool().includes('chess-practice')), JSON.stringify(pr0));
+  ok('practice: with no endgame chapter finished it starts with king and pawn vs king', pr0.ch === 'chess-pawn', pr0.ch);
+  ok('practice: the kid text has nikud and no digits', (await p.evaluate(() => [window.TAL.ACT['chess-practice'].name, ...window.CHESS.PRACTICE_TXT])).every(t => !/\d/.test(t) && !hebBad(t)));
+  await p.evaluate(() => window.TAL.record('chess-qmate', 2));
+  ok('practice: after a chapter is finished the practice position comes from that chapter', await p.evaluate(() => window.CHESS.practiceCh() === 'chess-qmate'));
+  await open('chess-practice'); await L.sleep(150);
+  const pg = await p.evaluate(() => { const C = window.CHESS, f = C.ENG.toFEN(C.cur.pos); return { f, inBank: C.PRACTICE.some(z => z.fen.startsWith(f.split(' ')[0]) && z.ch === 'chess-qmate'), board: document.querySelectorAll('#sTal .cq').length, btns: [...document.querySelectorAll('#sTal button')].filter(b => !b.hidden && b.offsetParent).length, t: C.cur.pos.t }; });
+  ok('practice: the board shows a small position of the finished chapter, white to move, one board and the hint button', pg.inBank && pg.board === 64 && pg.t === 'w' && pg.btns <= 2, JSON.stringify(pg));
+  await shot('practice');
+  await p.evaluate(() => { const C = window.CHESS; C.cur.end('win'); }); for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
+  ok('practice: finishing records the stars; a practice game never moves the friend\'s level or the game count', await ovOpen() && await p.evaluate(() => (window.TAL.S().tl['chess-practice'] || {}).n >= 1 && !window.CHESS.ST().rs && !window.CHESS.ST().gd));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+  // resume: a game in progress is saved (FEN + move count only), offered once, cleared on finish
+  await reset(); await p.evaluate(() => { ['chess-board', 'chess-moves', 'chess-mini', 'chess-capture', 'chess-check', 'chess-mate', 'chess-open'].forEach(id => window.TAL.record(id, 2)); });
+  await open('chess-play'); await L.sleep(150);
+  ok('resume: a fresh game starts at once (nothing saved, nothing offered)', await p.evaluate(() => !document.querySelector('#sTal .czresume') && document.querySelectorAll('#sTal .cq').length === 64 && !window.CHESS.ST().rs));
+  await p.evaluate(() => { const C = window.CHESS, E = C.ENG; C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'e2' && E.sqName(m.t) === 'e4')); });
+  for (let k = 0; k < 60 && (await p.evaluate(() => window.CHESS.cur.pos.t !== 'w')); k++) await L.sleep(60);
+  const sv = await p.evaluate(() => { const C = window.CHESS, rs = C.ST().rs; return { keys: rs && Object.keys(rs).sort().join(), n: rs && rs.n, same: rs && rs.fen === C.ENG.toFEN(C.cur.pos), ply: C.cur.pos.ply, json: JSON.stringify(rs) }; });
+  ok('resume: after each full move the game is saved with the FEN and the move count and nothing else', sv.keys === 'fen,n' && sv.n === 2 && sv.ply === 2 && sv.same, JSON.stringify(sv));
+  // a synthetic mid-game, then a real reload (a second browser context that keeps its storage through the reload)
+  const ctx2 = await b.newContext(L.VIEWPORT);
+  await ctx2.addInitScript(() => { window.__fast = true; window.__noFamily = true; });   // #2535: no storage clear here: a new context starts empty, and a clear keyed on sessionStorage wiped the saved game when the reloaded page came up without its sessionStorage (blank 529-byte save, no resume offer)
+  const q = await ctx2.newPage(); const errs2 = []; q.on('pageerror', e => errs2.push(e.message));
+  await q.goto(L.URL); await L.noCoach(q);
+  await q.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; ['chess-board', 'chess-moves', 'chess-mini', 'chess-capture', 'chess-check', 'chess-mate', 'chess-open'].forEach(id => window.TAL.record(id, 2)); window.CHESS.ST().mv = 6;
+    const E = window.CHESS.ENG; let pos = E.fromFEN(E.START); for (const m of ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'g8f6']) pos = E.make(pos, E.legal(pos).find(x => E.sqName(x.f) + E.sqName(x.t) === m));
+    window.CHESS.ST().rs = E.toSave(pos); window.__fen = E.toFEN(pos); window.OREN.persist(); });
+  const want = await q.evaluate(() => window.__fen);
+  let stored = false;   // the save must be in storage before the reload: wait for it (up to 10 s), persisting again, and fail here with a clear message if it never arrives
+  for (let k = 0; k < 100 && !stored; k++) { stored = await q.evaluate(w => { window.OREN.persist(); return Object.keys(localStorage).some(x => (localStorage.getItem(x) || '').replace(/\s/g, '').includes('"rs":{"fen":"' + w.replace(/\s/g, '') + '"')); }, want); if (!stored) await L.sleep(100); }
+  ok('resume: the saved game reached storage before the reload', stored, 'no stored save with the expected FEN after 10 s');
+  await L.sleep(200);
+  await q.reload(); await L.noCoach(q);
+  const szAfter = await q.evaluate(() => (localStorage.getItem('oren4-v1') || '').length).catch(() => -1);
+  ok('resume: the stored save still holds the game after the reload (not replaced by a blank one)', await q.evaluate(() => (localStorage.getItem('oren4-v1') || '').replace(/\s/g, '').includes('"rs":{"fen":')).catch(() => false), 'oren4-v1 is ' + szAfter + ' bytes after the reload');
+  // #2529: under load the page can still be booting when noCoach returns; wait (up to 10 s) until the loaded save is there, instead of reading an empty one
+  for (let k = 0; k < 100; k++) { if (await q.evaluate(() => !!(window.CHESS && window.CHESS.ST().rs)).catch(() => false)) break; await L.sleep(100); }
+  const q0 = await q.evaluate(() => { const rs = window.CHESS.ST().rs; if (!rs) return { rs: 'undefined', fen: '' }; return { rs: JSON.stringify(rs), fen: window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(rs.fen)) }; });
+  ok('resume: the saved game survives a reload and is only the FEN and the move count', q0.rs === JSON.stringify({ fen: want, n: 6 }), q0.rs);
+  const qopen = async id => { await q.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id); if (id === 'chess-play') await q.evaluate(() => { const b = document.querySelector('#sTal .czstart button'); if (b) b.click(); }); };
+  await qopen('chess-play'); for (let k = 0; k < 100 && !(await q.evaluate(() => !!document.querySelector('#sTal .czresume'))); k++) await L.sleep(100);   // #2529: wait for the offer (up to 10 s) instead of a fixed 150 ms
+  const of = await q.evaluate(() => ({ box: !!document.querySelector('#sTal .czresume'), boards: document.querySelectorAll('#sTal .cq').length, main: [...document.querySelectorAll('#sTal .czresume button')].map(x => x.textContent), txt: document.querySelector('#sTal .czresume') && document.querySelector('#sTal .czresume').textContent }));
+  ok('resume: opening the game offers "continue" as the one main action (and a quiet "new game")', of.box && of.boards === 0 && of.main.length === 2 && of.main[0].includes('לְהַמְשִׁיךְ') && !/\d/.test(of.txt || ''), JSON.stringify(of));
+  if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await q.screenshot({ path: path.join(SHOTS, `chess4-resume-offer-${L.variant}.png`) }); }
+  await q.evaluate(() => document.querySelector('#sTal .czresume button').click()); await L.sleep(200);
+  const rs1 = await q.evaluate(() => { const C = window.CHESS; return { fen: C.ENG.toFEN(C.cur.pos), ply: C.cur.pos.ply, boards: document.querySelectorAll('#sTal .cq').length, offer: !!document.querySelector('#sTal .czresume') }; });
+  ok('resume: "continue" puts back the same position and the same move count', rs1.fen === want && rs1.ply === 6 && rs1.boards === 64 && !rs1.offer, JSON.stringify(rs1));
+  await q.evaluate(() => { const C = window.CHESS, E = C.ENG; C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'd2' && E.sqName(m.t) === 'd3')); });
+  for (let k = 0; k < 60 && (await q.evaluate(() => window.CHESS.cur.pos.t !== 'w')); k++) await L.sleep(60);
+  ok('resume: the game goes on from the restored position and is saved again (move count 8)', await q.evaluate(() => window.CHESS.ST().rs.n === 8 && window.CHESS.ST().rs.fen === window.CHESS.ENG.toFEN(window.CHESS.cur.pos)));
+  await q.evaluate(() => window.CHESS.cur.end('lose')); for (let k = 0; k < 40 && !(await q.evaluate(() => !document.querySelector('#ov').hidden)); k++) await L.sleep(60);
+  ok('resume: finishing the game clears the save', await q.evaluate(() => !window.CHESS.ST().rs));
+  await qopen('chess-play'); await L.sleep(150);
+  ok('resume: after the finish nothing is offered again (offered once)', await q.evaluate(() => !document.querySelector('#sTal .czresume') && document.querySelectorAll('#sTal .cq').length === 64));
+  // "new game" in the offer clears the save and starts from the start position
+  await q.evaluate(() => { const E = window.CHESS.ENG; window.CHESS.ST().rs = E.toSave(E.make(E.fromFEN(E.START), E.legal(E.fromFEN(E.START))[0])); window.OREN.persist(); });
+  await qopen('chess-play'); for (let k = 0; k < 100 && !(await q.evaluate(() => !!document.querySelector('#sTal .czresume button'))); k++) await L.sleep(100);   // #2535: wait for the offer (up to 10 s), no fixed sleep
+  await q.evaluate(() => document.querySelectorAll('#sTal .czresume button')[1].click()); await L.sleep(150);
+  ok('resume: "new game" starts from the start position and clears the save', await q.evaluate(() => window.CHESS.ENG.toFEN(window.CHESS.cur.pos) === window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(window.CHESS.ENG.START)) && !window.CHESS.ST().rs));
+  // the cloud save merge (core.html mergeIn) must not turn the saved game into a number (#2382 tester): the local save stays, a missing one is taken from the other copy
+  const mg = await q.evaluate(() => { const O = window.OREN, E = window.CHESS.ENG, cz = window.CHESS.ST(); const mine = { fen: E.START, n: 4 }, theirs = { fen: E.toFEN(E.make(E.fromFEN(E.START), E.legal(E.fromFEN(E.START))[0])), n: 1 };
+    cz.mv = 3; cz.rs = mine; O.mergeIn({ v: 4, t: 1, cz: { mv: 5, rs: theirs } }); const a = JSON.stringify([cz.mv, O.save.cz.rs]);
+    O.mergeIn({ v: 4, t: 1, cz: { mv: 2 } }); const b = JSON.stringify(O.save.cz.rs);
+    delete O.save.cz.rs; O.mergeIn({ v: 4, t: 1, cz: { rs: theirs, rg: cz.rg } }); const c = JSON.stringify(O.save.cz.rs);
+    return { a, b, c, mine: JSON.stringify(mine), theirs: JSON.stringify(theirs) }; });
+  ok('merge: a remote cloud copy never wipes the local saved game; a missing one is taken; the numbers still take the larger', mg.a === `[5,${mg.mine}]` && mg.b === mg.mine && mg.c === mg.theirs, JSON.stringify(mg));
+  // #2382 tester T3: kid device plays a real move, the parent device holds the same save, the kid finishes: the family sync must not bring the finished game back
+  await q.evaluate(() => { delete window.CHESS.ST().rs; window.OREN.persist(); }); await qopen('chess-play'); await L.sleep(150);
+  await q.evaluate(() => { const C = window.CHESS, E = C.ENG; C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'e2' && E.sqName(m.t) === 'e4')); });
+  for (let k = 0; k < 60 && !(await q.evaluate(() => (window.CHESS.ST().rs || {}).n === 2)); k++) await L.sleep(60);
+  const fam = await q.evaluate(() => { const cz = window.CHESS.ST(); return { n: (cz.rs || {}).n, other: JSON.parse(JSON.stringify(cz)) }; });   /* the parent phone's copy after it synced */
+  await q.evaluate(() => window.CHESS.cur.end('lose')); for (let k = 0; k < 40 && !(await q.evaluate(() => !document.querySelector('#ov').hidden)); k++) await L.sleep(60);
+  const fb = await q.evaluate(o => { const O = window.OREN; const a = !O.save.cz.rs; O.mergeIn({ v: 4, t: 1, cz: o }); O.mergeIn({ v: 4, t: 1, cz: o }); return { a, b: !O.save.cz.rs, json: JSON.stringify(O.save.cz.rs || null) }; }, fam.other);
+  await qopen('chess-play'); await L.sleep(150);
+  const reOffer = await q.evaluate(() => !!document.querySelector('#sTal .czresume'));
+  ok('merge: a finished game never comes back from another device that still holds its old save (no "continue" offered again)', fam.n === 2 && fb.a && fb.b && !reOffer, JSON.stringify({ n: fam.n, fb, reOffer }));
+  const mg2 = await q.evaluate(() => { const O = window.OREN, E = window.CHESS.ENG, cz = window.CHESS.ST(), g = cz.rg | 0; const s2 = { fen: E.START, n: 2 }, s6 = { fen: E.START, n: 6 };
+    cz.rs = s2; O.mergeIn({ v: 4, t: 1, cz: { rg: g + 1 } }); const a = !O.save.cz.rs;   /* the other device finished it: this one drops its old copy */
+    O.mergeIn({ v: 4, t: 1, cz: { rg: g + 1, rs: s2 } }); const b = JSON.stringify(O.save.cz.rs);   /* a new game there (after the clear) still reaches this device */
+    O.mergeIn({ v: 4, t: 1, cz: { rg: g + 1, rs: s6 } }); const c = JSON.stringify(O.save.cz.rs);   /* same game, the further copy wins */
+    O.mergeIn({ v: 4, t: 1, cz: { rg: g + 1, rs: s2 } }); const d = JSON.stringify(O.save.cz.rs);
+    return { a, b, c, d, s2: JSON.stringify(s2), s6: JSON.stringify(s6), keys: Object.keys(O.save.cz.rs).sort().join() }; });
+  ok('merge: the device behind on finished games drops its old save; a newer game still syncs; the further copy of the same game wins; the save stays FEN + move count', mg2.a && mg2.b === mg2.s2 && mg2.c === mg2.s6 && mg2.d === mg2.s6 && mg2.keys === 'fen,n', JSON.stringify(mg2));
+  await q.evaluate(() => { delete window.CHESS.ST().rs; window.OREN.persist(); });
+  // #745 every screen of this slice: practice board, the resume offer, the result card: no horizontal scroll, one main action, no JS error
+  const SCR = ['practice', 'resume offer', 'resume game', 'result card'];
+  const wk = await W.walkScreens(SCR, async id => {
+    await q.evaluate(() => { document.querySelector('#ov').hidden = true; });
+    if (id === 'practice') await qopen('chess-practice');
+    else if (id === 'resume offer') { await q.evaluate(() => { const E = window.CHESS.ENG; window.CHESS.ST().rs = E.toSave(E.make(E.fromFEN(E.START), E.legal(E.fromFEN(E.START))[0])); }); await qopen('chess-play'); }
+    else if (id === 'resume game') { for (let k = 0; k < 100 && !(await q.evaluate(() => !!document.querySelector('#sTal .czresume button'))); k++) await L.sleep(100); await q.evaluate(() => document.querySelector('#sTal .czresume button').click()); }
+    else { await qopen('chess-practice'); await L.sleep(100); await q.evaluate(() => window.CHESS.cur.end('win')); for (let k = 0; k < 40 && !(await q.evaluate(() => !document.querySelector('#ov').hidden)); k++) await L.sleep(60); }
+    await L.sleep(150);
+  }, async id => {
+    const r = await q.evaluate(() => { const vis = [...document.querySelectorAll((document.querySelector('#ov').hidden ? '#sTal' : '#ov') + ' button')].filter(x => x.offsetParent && !x.hidden);
+      const big = vis.filter(x => x.classList.contains('bigbtn') && !x.classList.contains('plain')); return { sx: document.documentElement.scrollWidth <= innerWidth + 1, big: big.length, txt: vis.map(x => x.textContent) }; });
+    if (!r.sx) return 'horizontal scroll'; if (id !== 'result card' && r.big > 1) return 'more than one main action (' + r.big + ')'; if (r.txt.some(hebBad)) return 'a button without nikud'; return true; });
+  res.push(W.walkLine('#745 #2382 every screen of practice and resume: no side scroll, one main action, nikud on the buttons', wk));
+  ok('no JS errors in the resume context', errs2.length === 0, errs2.slice(0, 5).join(' | '));
+  await ctx2.close();
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await b.close(); L.finish('chess4', res);
 })();

@@ -11,12 +11,17 @@ except RuntimeError as e: sys.exit('build stopped: '+str(e))
 idx=(d/'core.html').read_text(encoding='utf-8')
 css=(d/'talents.css').read_text(encoding='utf-8')
 js=(d/'talents.js').read_text(encoding='utf-8')
-for extra in ['arcade','runner','jump','invent','trip','airhockey','pinball','chase','reading','health','story','friend','trio','ship','garden','bag','moments','build','lessoncard','know','gaps','read-bank2','music2','chess','explore2','english2','think-bank','think','learn','shop','bridge','pizza','help','topic','goals','daylog','pday','again','shots','wire','trials']:
+for extra in ['arcade','runner','jump','invent','trip','airhockey','pinball','chase','reading','health','story','friend','trio','ship','garden','bag','moments','build','lessoncard','know','gaps','read-bank2','music2','chess','checkers','backgammon','explore2','english2','think-bank','think','learn','shop','bridge','pizza','place','arrays','fractions','help','topic','goals','daylog','pday','again','shots','wire','trials']:
     if (d/(extra+'.css')).exists(): css+='\n'+(d/(extra+'.css')).read_text(encoding='utf-8')
     if (d/(extra+'.js')).exists(): js+='\n'+(d/(extra+'.js')).read_text(encoding='utf-8')
 # #1082 the trial registry (oren2/trials.json: id, start, days only) goes into trials.js at its token
 trials=json.loads((d/'trials.json').read_text(encoding='utf-8'))['trials'] if (d/'trials.json').exists() else []
 trials=[{k:t[k] for k in ('id','start','days')} for t in trials]
+# #2397 the parent panel's log labels come from the one typed catalog (parent_actions.json)
+import pa_catalog
+js=js.replace('/*PA_LABELS*/{}',json.dumps(pa_catalog.panel_labels(),ensure_ascii=False,separators=(',',':')))
+_pab=json.dumps({k:e.get('buttons',{}) for k,e in pa_catalog.DATA['panel_actions'].items()},ensure_ascii=False,separators=(',',':'))
+js=js.replace('/*PA_PANEL*/{}',_pab)
 js=js.replace('/*TRIALS*/[]',json.dumps(trials,separators=(',',':')))
 assert '</script' not in js and '</style' not in css
 # gaps-math goes into the core before WORLDS (it needs the core's own helpers)
@@ -49,7 +54,7 @@ if out.exists() and '--force' not in sys.argv:
     merge=committed('MERGE_HEAD')   # no merge in progress: git fails, empty output, never equal to a built copy
     if head is not None and h!=last and have!=head and have!=merge and have!=idx.encode('utf-8'):
         sys.exit('build stopped: oren2/index.html was edited by hand (it is a build output since #791). Move the change into '
-                 'core.html (or a part .js), take the committed copy back (git checkout HEAD -- oren2/index.html oren2/cf/public/index.html; '
+                 'core.html (or a part .js), take the committed copy back (from the repo root: git checkout HEAD -- oren2/index.html oren2/cf/public/index.html; '
                  'works in a merge too), then build again. --force overwrites it.')
 out.write_bytes(idx.encode('utf-8'))
 STAMP.write_text(hashlib.sha256(idx.encode('utf-8')).hexdigest()+' '+KIND+'\n')

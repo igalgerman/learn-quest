@@ -30,6 +30,8 @@ const SHOTS=process.env.GAPS_SHOTS;                 /* folder for screenshots */
    const perRung=[0,1,2,3,4,5].map(r=>G.WD.filter(w=>w.r===r).length);
    const want={'חַלּוֹן':'חלון','דּוּבִּי':'דובי','סוּכָּה':'סוכה','שׁוּלְחָן':'שולחן','מִטָּה':'מיטה','קוּפָּה':'קופה','תַּנִּין':'תנין','שׁוֹקוֹלָד':'שוקולד','דְּבוֹרָה':'דבורה','גִּיטָרָה':'גיטרה','בּוּבָּה':'בובה','סְבִיבוֹן':'סביבון'};
    for(const [w,f] of Object.entries(want))if(window.__fullSpell(w)!==f)bad.push('fullSpell '+w+' → '+window.__fullSpell(w)+' (want '+f+')');
+   /* #2774 a word with a final yod next to U+2063 (the clip separator) is spelled the same as next to a space (45d79bd6) */
+   {const w='אוֹפַנַּיִם',a=window.__fullSpell(w+'\u2063'+w),b=window.__fullSpell(w+' '+w);if(a.replace(/\u2063/g,' ')!==b||a.indexOf('\u2063')<0||a.split('\u2063')[0]!==window.__fullSpell(w))bad.push('fullSpell next to U+2063 → '+a+' vs '+b);}
    /* every Hebrew word a child sees has nikud */
    const kid=[];G.RUNG.forEach(r=>kid.push(r.n,r.say));G.FINALS.forEach(f=>kid.push(f[1],f[3]));Object.values(G.ACTS).flat().forEach(a=>kid.push(a.name));
    G.STORIES.forEach(s=>{kid.push(s.t,...s.s);s.q.forEach(q=>kid.push(q[0],q[1],...q[2]));});Object.values(G.STORY_Q).flat().forEach(q=>kid.push(q[0],q[1],...q[2]));
@@ -111,6 +113,16 @@ const EMIT=await p.evaluate(()=>/tlDone/.test(String(window.TAL.record)));   /* 
  await p.evaluate(()=>window.GAPS.nikRound(5,()=>window.OREN.showMap()));await sleep(300);done=await quizLoop();ok('shva step plays',done);await closeOv();
 
  /* ---------- what sound starts the word ---------- */
+ /* #2389 the mixed nikud review: shown (not only heard) questions from the rungs learned so far, audio optional (a button, never automatic), the fixed game voice, one back control on every question screen (#745 walk) */
+ { const W=require('./walk');
+   const mq=await p.evaluate(()=>{const G=window.GAPS,qs=[];for(let i=0;i<60;i++)qs.push(G.nikMixQ(i));return {n:qs.length,auto:qs.filter(q=>q.auto).length,noPlay:qs.filter(q=>typeof q.play!=='function').length,noNikud:qs.filter(q=>!/[ְ-ׇ]/.test(q.pr)).length,bad:qs.filter(q=>!(q.ans>=0&&q.opts.length>=2&&new Set(q.opts).size===q.opts.length)).length,kinds:new Set(qs.map(q=>q.key[1])).size};});
+   ok('#2389 nik-mix: audio optional (a play button on every question, none automatic), nikud shown, 2 kinds mixed, valid options',mq.auto===0&&mq.noPlay===0&&mq.noNikud===0&&mq.bad===0&&mq.kinds===2,JSON.stringify(mq));
+   ok('#2389 nik-mix is a mission of the reading building, named in the parent skills list',await p.evaluate(()=>!!window.TAL.ACT['nik-mix']&&window.TAL.ACT['nik-mix'].b.id==='read'&&!!window.GAPS.SKILLS['nik-mix']));
+   await p.evaluate(()=>window.TAL.ACT['nik-mix'].run(()=>window.OREN.showMap()));await sleep(300);
+   const seen=new Set();const w=await W.walkScreens([0,1,2,3,4],async i=>{if(i>0){for(let k=0;k<40;k++){const v=await p.evaluate(()=>window.__quiz?window.__quiz.i:-1);if(v>=i)break;await p.evaluate(()=>{const q=window.__quiz,c=q&&q.wrap.querySelector('.chs');if(c&&c.children[q.ans]&&!c.children[q.ans].classList.contains('ok'))c.children[q.ans].click();});await sleep(120);}}await sleep(100);},
+     async i=>p.evaluate(()=>{const b=document.getElementById('btnBack'),r=b&&b.getBoundingClientRect(),pb=document.querySelector('#sTal .hintbtn'),de=document.documentElement;return !b||b.hidden||!r.width?'no back control':!pb?'no optional audio button':de.scrollWidth>de.clientWidth+1?'horizontal overflow':true;}));
+   ok('#745 #2389 every nik-mix question screen (5): back control, optional audio, fits the width',w.broken.length===0&&w.total===5,w.broken.join(', '));
+   done=await quizLoop();ok('#2389 nik-mix round finishes and is recorded',done&&((await tl('nik-mix'))||{}).s>=1,JSON.stringify(await tl('nik-mix')));await closeOv(); }
  await p.evaluate(()=>window.GAPS.sndRound(()=>window.OREN.showMap()));await sleep(300);await shot('snd-1');done=await quizLoop();
  ok('first-sound round records snd-1 and read-sound',done&&((await tl('snd-1'))||{}).s>=2&&(!EMIT||!!(await tl('read-sound'))));await closeOv();
  await p.evaluate(()=>window.GAPS.sndRound(()=>window.OREN.showMap()));await sleep(300);await shot('snd-2');ok('first sound levels up to 4 letters, in a balanced block',await p.evaluate(()=>{const b=[...document.querySelectorAll('#sTal .chs .chb')];const tops=new Set(b.map(x=>Math.round(x.getBoundingClientRect().top)));return b.length===4&&(tops.size===1||tops.size===2&&b.filter(x=>Math.round(x.getBoundingClientRect().top)===[...tops][0]).length===2);}));
@@ -166,6 +178,11 @@ const EMIT=await p.evaluate(()=>/tlDone/.test(String(window.TAL.record)));   /* 
  await p.evaluate(()=>{const q=window.__quiz;q.wrap.querySelector('.hintbtn').click();});await sleep(5200);await shot('rhyme');
  const rv=await p.evaluate(()=>{const fl=window.FRIEND?window.FRIEND.voiceList():[],said=window.__rsaid.filter(x=>!fl.includes(x)),o=[...document.querySelectorAll('#sTal .chs .chb')].map(b=>b.textContent);return {said,o,pic:!!document.querySelector('#sTal .gp-rhy svg')};});
  ok('rhymes: the voice reads the word and then each choice; the picture shows',rv.pic&&/^מָה מִתְחָרֵז עִם /.test(rv.said[0]||'')&&rv.o.every(x=>rv.said.includes(x)),JSON.stringify(rv));
+ /* #2954 an answer cancels the pending choice read-out */
+ await p.evaluate(()=>{window.__rsaid=[];window.TAL.ACT['read-rhyme'].run(()=>window.OREN.showMap());});await sleep(400);
+ const o=await p.evaluate(()=>{const q=window.__quiz,bs=[...document.querySelectorAll('#sTal .chs .chb')],o=bs.map(b=>b.textContent);bs[q.ans===0?1:0].click();return o;});await sleep(5200);   // a WRONG choice, so the quiz stays on this question; options saved before the click
+ const rc=await p.evaluate(o=>({o,said:window.__rsaid}),o);
+ ok('rhymes: tapping an answer cancels the pending choice read-out (#2954)',rc.said.length>0&&!rc.said.some(x=>rc.o.includes(x)),JSON.stringify(rc));
  await p.evaluate(()=>{window.OREN.say=window.__rsayOld;window.__fast=true;});
  let qmax=0;done=await quizLoop(80,async()=>{const v=await p.evaluate(()=>window.__quiz?window.__quiz.i:-1);qmax=Math.max(qmax,v);});const rr=await tl('read-rhyme');ok('rhymes: a round of 5 finishes and records read-rhyme',done&&qmax===4&&rr&&rr.s===3,JSON.stringify([qmax,rr]));await closeOv();
 

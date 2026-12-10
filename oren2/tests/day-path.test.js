@@ -70,7 +70,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('#995 every played (green) level starts again with one real tap: it is a button, it leaves home and its name is spoken first',res.every(x=>x.tap&&x.role==='button'&&x.tab===0&&x.left&&x.named),JSON.stringify(res));
   ok('#995 the replays cover a mission, a math level and the fallback',res[0].rp&&res[0].rp.id&&res[3].rp&&res[3].rp.id&&res[4].rp&&res[4].rp.lv,JSON.stringify(res.map(x=>x.rp)));
   ok('#995 a FINISHED replay never moves or loses the progress: story chapter and scene, the day\'s path and what is done stay the same (only a real-world mission it earned may join), the map shows the same levels, no path step is started',res.every(x=>x.fin&&x.notStep&&x.same&&x.map),JSON.stringify(res));
-  ok('#995 the level being played now (glowing) is not a replay button',await p.evaluate(()=>document.querySelector('#sHome .lmap .lvl.cur').getAttribute('role')==='img'));}
+  ok('#995 #2845 the level being played now (glowing) is not a replay button: its tap is the big play (aria-current kept)',await p.evaluate(()=>document.querySelector('#sHome .lmap .lvl.cur').getAttribute('aria-current')==='step'));}
  // --- #996 ahead of the glowing level: the next level is locked (grey, says why when tapped, never starts), the goal at the top shows where the story ends;
  // the next level opens when the missions of the level are done (a new day alone does not open it) ---
  {const ahead=()=>p.evaluate(()=>{const q=s=>[...document.querySelectorAll('#sHome '+s)],y=e=>e?e.getBoundingClientRect().top:-1,O=window.OREN,T=window.TAL;
@@ -88,6 +88,11 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    ok('#996 a tap on the locked level: the friend says why (the level name + it opens when the missions are done), nothing starts, nothing changes, still on home',a1.bub===want&&/\S/.test(want)&&a1.homeShown&&a1.st===undefined&&a1.mix===a0.mix&&a1.daily===a0.daily&&a1.lock==='5'&&a1.wrong===0,JSON.stringify(a1)+' want '+want);
    await p.locator('#sHome .lmap .lgoal').click({timeout:5000});await sleep(400);const a2=await ahead();
    ok('#996 a tap on the goal says where the story ends, nothing starts',a2.bub===await p.evaluate(()=>window.STORYMIX.goalSay())&&a2.homeShown&&a2.st===undefined&&a2.mix===a0.mix&&a2.daily===a0.daily,JSON.stringify(a2));
+   ok('#2845 the glowing level is a button; the start-of-day bubble no longer asks a question; the lock line speaks of this level',await p.evaluate(()=>{const c=document.querySelector('#sHome .lmap .lvl.cur'),b=document.querySelector('#sHome .hbub2');return !!c&&c.getAttribute('role')==='button'&&c.tabIndex===0&&!(b&&/מָה בָּא לְךָ/.test(b.textContent))&&/הַשָּׁלָב הַזֶּה/.test(window.STORYMIX.lockSay(5));}));
+   await p.evaluate(()=>{window.__goHit=0;const g=document.querySelector('#sHome [data-act="go"]');const o=g.onclick;g.onclick=e=>{window.__goHit++;};});
+   await p.locator('#sHome .lmap .lvl.cur').click({timeout:5000});await sleep(200);
+   ok('#2845 a tap on the glowing node does what the big play does',await p.evaluate(()=>window.__goHit===1));
+   ok('#2845 the effects canvas is hidden on the parent panel and back on home',await p.evaluate(()=>{const O=window.OREN,cv=document.getElementById('fx');O.setScreen('sPar','valley',()=>{});const a=cv.style.visibility;O.setScreen('sHome','meadow');return a==='hidden'&&cv.style.visibility==='';}));
    // fake date: yesterday's path is gone, a new day starts; the level of the story is still not finished, so the next level stays locked
    await p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.dailyEnsure();T.S().daily.d='2000-01-01';O.persist();});await home();await sleep(300);const a3=await ahead();
    ok('#996 a new day alone does not open the next level (fake date: the story is where it was)',a3.cur==='4'&&a3.lock==='5'&&a3.mix===a0.mix&&await p.evaluate(()=>window.TAL.S().daily.d===window.OREN.today()),JSON.stringify(a3));
@@ -295,6 +300,10 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  {const fs=require('fs'),path=require('path');
   const doc=fs.readFileSync(path.join(__dirname,'..','docs','story-mixer.md'),'utf8');
   const script=[...doc.matchAll(/^\| \d+\.\d+ \|.*\| ([^|(]+?) \([^|]*\) \|$/gm)].map(x=>x[1].trim());
+  // #2942: the game text (story.js) and the story script (doc) must not drift apart: every open/close sentence of the doc table is in story.js
+  {const js=fs.readFileSync(path.join(__dirname,'..','story.js'),'utf8');
+   const miss=[...doc.matchAll(/^\| (\d+\.\d+) \| ([^|]+?) \| ([^|]+?) \| \w+ \|/gm)].filter(x=>!js.includes(x[2])||!js.includes(x[3])).map(x=>x[1]);
+   ok('story script = story.js text (no drift)',miss.length===0,'differ: '+miss.join(','));}
   const sp=await p.evaluate(()=>({n:window.SHIP.PIECES.length,names:window.SHIP.PIECES.map(x=>x.n)}));
   ok('ship: 60 pieces in the order of the story script',script.length===60&&sp.n===60&&script.every((x,i)=>x===sp.names[i]),JSON.stringify(sp.names.slice(0,3))+' vs '+JSON.stringify(script.slice(0,3)));
   // old saves: no ship key, or a broken one -> an empty place, no crash
@@ -319,6 +328,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('ship: gems -> one choice of 2-3 additions, nothing else on the card (no typing, no menu)',pk.btn>=2&&pk.btn<=3&&pk.other===0&&/[ְ-ּ]/.test(pk.title||''),JSON.stringify(pk));
   const pick=await p.evaluate(()=>document.querySelector('#ov .shpick .bigbtn').dataset.id);
   await p.locator('#ov .shpick .bigbtn').first().click();await sleep(250);
+  await p.locator('#ov .bigbtn:not(.shundo)').click();await sleep(250);/* #3189 the bought addition shows with one undo, then 'go on' */
   const f3=await p.evaluate(()=>({x:window.SHIP.get().x,gems:window.OREN.save.gems|0,cost:window.SHIP.COST,home:!document.querySelector('#sHome').hidden&&document.querySelector('#ov').hidden,shown:document.querySelectorAll('#sHome .hship .shx').length}));
   ok('ship: one tap buys the addition with gems and it shows on the ship at home',f3.x.length===1&&f3.x[0]===pick&&f3.gems===25-f3.cost&&f3.cost>0&&f3.home&&f3.shown===1,JSON.stringify(f3));
   // kid text: nikud, every new sentence in the pregen list
@@ -588,6 +598,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await start833();await p.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));await sleep(400);
  const b4=await st833();
  ok('#833 back before the mission is finished goes home (phone gesture too), step not done',b4.home&&b4.n===1&&b4.d[0]===0,JSON.stringify(b4));
+ { const q4=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t.includes(window.__a833),n:d.t.length};});/* #3127: the early leave moves the mission to the end of the path, it is not swapped out */
+  ok('#833 #3127 back in under 5 s keeps the mission, moved to the end',q4.t,JSON.stringify(q4)); }
  // the daily time limit still stops him: time is up -> continue does not start the next mission, the time-up screen comes
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,s=T.S();s.time=s.time||{};s.time[O.today()]=40*60;s.set.lim={daily:30,bed:0,today:null};});
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);const n0=await p.evaluate(()=>window.__started.length);
@@ -598,14 +610,50 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,ids=T.dailyPool().slice(0,2);window.__ids=ids;window.__bk=[];const r=Date.now;window.__off=0;Date.now=()=>r()+window.__off;
   ids.forEach(id=>{T.ACT[id].run=back=>{window.__bk.push(back);};});T.S().daily={d:O.today(),t:ids.slice(),done:[0,0],claimed:0,ch:'plan',cr:[]};});
  await p.evaluate(()=>window.TAL_step(0));await p.evaluate(()=>window.__bk[0]());
- const q1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t,q:d.q,id:window.__ids[0],done:d.done};});
- ok('#732 a mission left in under 10 s is swapped out and listed as skipped today',q1.q&&q1.q.includes(q1.id)&&!q1.t.includes(q1.id)&&q1.done[0]===0,JSON.stringify(q1));
- await p.evaluate(()=>{const d=window.TAL.S().daily;d.done=d.done.map(()=>2);window.TAL.chooseDay('math',null,1);});
- const q2=await p.evaluate(()=>{const d=window.TAL.S().daily;return d.t.slice(d.bs).includes(window.__ids[0]);});
- ok('#732 the next path of the day does not offer the quickly left mission',q2===false);
+ const q1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t,q:d.q,id:window.__ids[0],id1:window.__ids[1],done:d.done};});
+ ok('#3127 a mission left in under 5 s moves to the end of the path, not skipped, not done',q1.t[1]===q1.id&&q1.t[0]===q1.id1&&q1.done.every(x=>x===0)&&!(q1.q||[]).length,JSON.stringify(q1));
+ { // fake clock: the first leave moved it, the second quick leave of the same kind hides the kind for the day
+  await p.evaluate(()=>{window.__off=0;window.TAL_step(1);});await p.evaluate(()=>window.__bk[window.__bk.length-1]());
+  const q3=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily,id=window.__ids[0];return {hidden:T.kindHidden(id),t:d.t.includes(id),pool:T.pathPool().includes(id),all:T.dailyPool().includes(id),next:d.t.map(x=>T.kindOf?T.kindOf(x):x),k:id};});
+  ok('#3127 two quick backs of one kind: the kind is hidden today and gone from the path and the path pool, but still in the full pool (something else)',q3.hidden&&!q3.t&&!q3.pool&&q3.all,JSON.stringify(q3));
+  ok('#3127 after a quick back the next Go offers a step of ANOTHER kind',q3.next.length>0&&q3.next.every(x=>x!==q3.k),JSON.stringify(q3)); }
+ { // #3127 Acceptance 2: after two quick backs of a story the evening-stories building stays in "something else" and a story picked from there runs
+  const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,got=[];const ids=Object.keys(T.ACT).filter(i=>/^story-/.test(i));ids.forEach(i=>{T.ACT[i].run=()=>got.push(i);});
+   const d=T.S().daily;d.quickKinds=['story'];d.quickN={story:2};
+   const pool=T.dailyPool().filter(i=>T.ACT[i].b.id==='stories'),hid=T.pathPool().some(i=>/^story-/.test(i));
+   T.otherDay();const tile=!![...document.querySelectorAll('#sTal .door,#sTal .doors2,#sTal button')].some(e=>(e.textContent||'').includes('סִפּוּרֵי עֶרֶב')||(e.textContent||'').includes('סיפורי ערב'));
+   T.pathFirst(ids[0]);return {n:ids.length,pool:pool.length,hid,tile,got,first:ids[0],t:T.S().daily.t.includes(ids[0])};});
+  ok('#3127 the stories building stays in something else after two quick story backs, the path does not offer a story, and a picked story runs (not a substitute)',r.pool>0&&!r.hid&&r.got[0]===r.first&&r.t,JSON.stringify(r)); }
+ { // #3127 the math step and an ask: step (no mission runner): a quick leave to home moves them to the end too (fake clock)
+  for(const first of ['math','ask:square']){
+   const r=await p.evaluate(f=>{const T=window.TAL,O=window.OREN;window.__off=0;T.S().daily={d:O.today(),t:[f,window.__ids[0],window.__ids[1]],done:[0,0,0],claimed:0,ch:'plan',cr:[]};
+    window.TAL_step(0);window.__off=1000;O.showMap();return T.S().daily.t.slice();},first);
+   ok('#3127 a quick leave of the '+first+' step moves it to the end of the path',r[2]===first&&r[0]!==first,JSON.stringify(r));
+   const r2=await p.evaluate(f=>{const T=window.TAL,O=window.OREN;window.__off=0;T.S().daily={d:O.today(),t:[f,window.__ids[0],window.__ids[1]],done:[0,0,0],claimed:0,ch:'plan',cr:[]};
+    window.TAL_step(0);window.__off=20000;O.showMap();return T.S().daily.t.slice();},first);
+   ok('#3127 a leave of the '+first+' step after 5+ s keeps it first',r2[0]===first,JSON.stringify(r2));
+  } }
+ { // #3127 two quick leaves of the same parent rw: step keep the step in the path (moved to the end, never counted, hidden or swapped) and it is offered again
+  const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,id='rw:0x';window.__off=0;
+   T.S().daily={d:O.today(),t:[id,window.__ids[0],window.__ids[1]],done:[0,0,0],claimed:0,ch:'plan',cr:[]};
+   const out=[];for(let n=0;n<2;n++){window.__off=0;window.TAL_step(T.S().daily.t.indexOf(id));window.__off=1000;O.showMap();out.push(T.S().daily.t.slice());}
+   const d=T.S().daily;return {out,in:d.t.includes(id),n:d.t.length,qn:d.quickN||{},qk:d.quickKinds||[],q:d.q||[],hid:T.kindHidden(id)};});
+  ok('#3127 two quick leaves of a parent rw: step keep it in the path (moved to the end, not counted, not hidden, not swapped) and it is offered again',r.in&&r.n===3&&!Object.keys(r.qn).length&&!r.qk.length&&!r.q.length&&!r.hid&&r.out.every(t=>t.includes('rw:0x')&&t.length===3),JSON.stringify(r)); }
+ { // #3127 a kind quick-backed twice stays out of every NEW path of the day (newDay x30, every group via chooseDay, math too)
+  const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN;const fresh=()=>{T.S().daily={d:O.today(),t:[],done:[],claimed:0,ch:'plan',cr:[],quickKinds:['story','math'],quickN:{story:2,math:2}};};
+   const sanity=T.dailyPool().some(x=>/^story-/.test(x));let bad=0,badM=0;
+   for(let i=0;i<30;i++){fresh();T.newDay();const d=T.S().daily;bad+=d.t.filter(x=>/^story-/.test(x)).length;badM+=d.t.filter(x=>x==='math').length;}
+   (T.GROUPS||[]).forEach(g=>{for(let i=0;i<6;i++){fresh();T.chooseDay(g.id,null,1);const d=T.S().daily;bad+=d.t.filter(x=>/^story-/.test(x)).length;badM+=d.t.filter(x=>x==='math').length;}});
+   return {sanity,bad,badM};});
+  ok('#3127 after two quick backs of story (and math) no new path of the day holds that kind (newDay x30 + every group)',r.sanity&&r.bad===0&&r.badM===0,JSON.stringify(r)); }
+ { // #3127 two stories in one path: the second quick back hides the kind and the OTHER open story is swapped out too (fake clock)
+  const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,st=T.dailyPool().filter(x=>/^story-/.test(x)),o=T.dailyPool().filter(x=>!/^story-/.test(x));
+   const s1=st[0],s2=st[1],a=o[0],b=o[1];window.__off=0;T.S().daily={d:O.today(),t:[s1,a,s2,b],done:[0,0,0,0],claimed:0,ch:'plan',cr:[]};
+   T.quickBack(s1,1000);T.quickBack(s2,1000);const d=T.S().daily;return {hidden:T.kindHidden(s1),t:d.t,stories:d.t.filter(x=>/^story-/.test(x)).length,len:d.t.length,two:!!s2};});
+  ok('#3127 two stories in one path: after the second quick back no story is left in the path',r.two&&r.hidden&&r.stories===0&&r.len===4,JSON.stringify(r)); }
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,id=window.__ids[1];T.S().daily={d:O.today(),t:[id],done:[0],claimed:0,ch:'plan',cr:[]};window.__bk.length=0;window.TAL_step(0);window.__off=20000;});
  await p.evaluate(()=>window.__bk[0]());
- ok('#732 a mission left after 10+ s stays on the path',await p.evaluate(()=>{const d=window.TAL.S().daily;return d.t[0]===window.__ids[1]&&!(d.q||[]).length;}));
+ ok('#3127 a mission left after 5+ s stays on the path',await p.evaluate(()=>{const d=window.TAL.S().daily;return d.t[0]===window.__ids[1]&&!(d.q||[]).length;}));
  await p.evaluate(()=>{const T=window.TAL,L=window.LEARN;window.__off=0;const keys=['a','b','c'];L.pickItem=(bk,c)=>({item:c.slice().sort((x,y)=>x.k<y.k?-1:1)[0]});
   const mk=()=>{const k=keys[Math.floor(Math.random()*3)];return {pr:'q'+k,opts:['1','2'],ans:0,key:k};};
   const show=()=>{T.quiz({id:'t732',title:'t',n:2,pool:1,gen:mk,back(){}});return document.querySelector('#sTal .tqc').textContent;};
