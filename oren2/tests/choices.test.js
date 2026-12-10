@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #1077 (batch #1229): why are side activities picked over the main ones? The log says which choices are on screen ('ch') and which was tapped (a distinct
 // label in the tap event, not one class), a mission end says why (mleft / mdone / mskip carry why), after leaving an activity one tiny optional
 // 👍 / 👎 question, and the first start of home shows ONE clear button with a spoken hint. No play data here: all values are made up by the test.
@@ -147,10 +148,11 @@ const NIK = /[ְ-ׇּׁׂ]/;
     const pick = alt2.find(a => a !== 'nx:' + ids[2]).slice(3);
     await p.locator('#sTal .two .dcard[data-act="nx:' + pick + '"]').click(); await sleep(300);
     const r2 = await p.evaluate(() => ({ ran: window.__ran.slice(-1)[0], t: window.TAL.S().daily.t.slice(), done: window.TAL.S().daily.done.slice() }));
-    ok('one tap on the other one starts it, in the place of the path mission (the path does not grow)', r2.ran === pick && r2.t.length === 3 && r2.t[2] === pick && !r2.t.includes(ids[2]) && r2.done.join() === '1,1,1', JSON.stringify(r2));
+    ok('one tap on the other one starts it, in the place of the path mission (the missions of the path do not grow; an English mission may add its own parent step (rw:eng), so only mission ids are counted, flake fix)', r2.ran === pick && r2.t.filter(x => !/:/.test(x)).length === 3 && r2.t[2] === pick && !r2.t.includes(ids[2]) && r2.done.slice(0, 3).join() === '1,1,1', JSON.stringify(r2));
     await cont();
     { const st = await p.evaluate(() => ({ two: [...document.querySelectorAll('.two')].filter(x => x.offsetParent !== null).length, home: !document.querySelector('#sHome').hidden, ov: !document.querySelector('#ov').hidden, done: window.TAL.S().daily.done, t: window.TAL.S().daily.t }));
-      ok('the last mission of the path: no choice, the path ends as before (home)', st.two === 0 && st.home, JSON.stringify(st)); }
+      const tail = st.t.slice(3).length > 0 && st.t.slice(3).every(x => /:/.test(x)) && st.done.slice(3).some(x => !x);   /* a parent step added by an English mission is the next step: it shows without a choice */
+      ok('the last mission of the path: no choice, the path ends as before (home)', st.two === 0 && (st.home || tail), JSON.stringify(st)); }
     // a parent's real-world step or a together step is never offered against another mission
     await p.evaluate(ids => { const T = window.TAL, d = T.dailyEnsure(); d.t = [ids[0], 'rw:add', ids[1]]; d.done = [0, 0, 0]; d.q = []; window.TAL_step(0); }, ids); await sleep(300); await cont();
     ok('the next step is a parent mission: it goes on without a choice', await p.locator('#sTal .two:visible').count() === 0 && await p.locator('#sTal .tspec').count() === 1);
@@ -244,10 +246,12 @@ const NIK = /[ְ-ׇּׁׂ]/;
     await leaveMid(ids[0]); await sleep(200);
     ok('#2256 left early: the big play starts the other choice, not the same activity', (await play())[0] === ids[1]);
     let s0 = await st(); ok('#2256 left early: the left mission stays open in the path (not lost, path length same)', s0.t.length === 3 && s0.t.includes(ids[0]) && s0.done.join() === '1,0,0' && s0.t[s0.done.indexOf(0)] !== ids[1], JSON.stringify(s0));
-    // nothing else open: a fresh mission replaces it, the path does not grow
+    // nothing else open: a fresh mission replaces it, the path does not grow (#2899: a finished topic group, e.g. eng-abc, may append its real-world step rw:* by checkRW, that is the existing rule, so rw:* steps are not counted)
     await reset(); await p.evaluate(ids => { const d = window.TAL.dailyEnsure(); d.done = [1, 1, 0]; d.t = ids.slice(0, 3); }, ids); await leaveMid(ids[2]); await sleep(200);
     const r1 = await play(); s0 = await st();
-    ok('#2256 left early, nothing else open: a different mission is offered, the path does not grow', r1.length >= 1 && r1[0] !== ids[2] && s0.t.length === 3, JSON.stringify([r1, s0]));
+    ok('#2256 left early, nothing else open: a different mission is offered, the path does not grow', r1.length >= 1 && r1[0] !== ids[2] && s0.t.filter(x => !/^rw:/.test(x)).length === 3 && s0.t.length <= 4, JSON.stringify([r1, s0]));
+    /* #2899: pin the eng-abc shape every run: when that pick finished its group, checkRW appended rw:eng (4 steps); make sure the path has such a step, so the checks below run on both shapes */
+    await p.evaluate(() => { const d = window.TAL.dailyEnsure(); if (!d.t.some(x => /^rw:/.test(x))) { d.t.push('rw:eng'); d.done.push(0); } });
     // completed: advances exactly once, also when finished twice and after a reload
     await reset(); await p.evaluate(() => window.TAL_step(0)); await sleep(300);
     await p.evaluate(() => { const T = window.TAL, d = T.dailyEnsure(), id = d.t[0]; T.record(id, 2); T.record(id, 2); }); await sleep(200);
@@ -262,7 +266,7 @@ const NIK = /[ְ-ׇּׁׂ]/;
     // skipped (put aside, done=2) never counts as completed and is not offered again
     await p2.evaluate(() => { const d = window.TAL.dailyEnsure(); d.done[1] = 2; window.OREN.showMap(); }); await sleep(300);
     const nx = await p2.evaluate(() => { const d = window.TAL.dailyEnsure(); return d.t[d.done.findIndex(x => !x)]; });
-    ok('#2256 a skipped step is not completed and the path goes on to the next open one', nx === s1.t[2] && (await st2()).done.join() === '1,2,0', nx);
+    ok('#2256 a skipped step is not completed and the path goes on to the next open one', nx === s1.t[2] && (await st2()).done.slice(0, 3).join() === '1,2,0', nx);
     await ctx2.close(); }
 
   ok('no page errors', errs.length === 0, errs.join(' | ').slice(0, 300));

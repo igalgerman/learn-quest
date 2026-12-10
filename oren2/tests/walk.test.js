@@ -21,6 +21,7 @@ const { chromium } = require('playwright');
   const atHub = () => p.evaluate(() => !document.querySelector('#sTal').hidden && !!document.querySelector('#sTal .gdoors') && document.querySelector('#dlg').hidden);
   const skipped = [];
   // #100: every read-aloud speaker button (.rdb, .hagain) that is visible on a screen is at least 44x44 px (measured while walking the same screens)
+  // size is measured on each activity's first screen only: fine while .rdb has one global size (#1201)
   const spk = () => p.evaluate(() => [...document.querySelectorAll('.rdb,.hagain')].filter(e => e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden')
     .map(e => ({ width: e.offsetWidth, height: e.offsetHeight })).filter(r => r.width < 44 || r.height < 44).map(r => r.width + 'x' + r.height));   // layout size: a screen's pop-in animation does not count
   const wSpk = { total: 0, broken: [] };
@@ -30,7 +31,7 @@ const { chromium } = require('playwright');
     await p.evaluate(() => { const ov = document.querySelector('#ov'); if (!ov.hidden) ov.hidden = true; });
   }, async id => {
     if (await atHub()) { skipped.push(id); return true; }   // not open for the kid yet: went straight back
-    wSpk.total++; { const bad = await spk(); if (bad.length) wSpk.broken.push(id + ': ' + bad[0]); }
+    wSpk.total++; { const bad = await spk(); if (bad.length) wSpk.broken.push(id + ': ' + bad.join(' ')); }
     const seen = await p.evaluate(() => ['btnBack', 'btnHome'].some(i => { const e = document.getElementById(i); if (!e || e.hidden || getComputedStyle(e).visibility === 'hidden') return false;
       const r = e.getBoundingClientRect(); if (!r.width) return false; const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)); }));
     return seen || 'no back control';
@@ -44,7 +45,7 @@ const { chromium } = require('playwright');
   res.push(W.walkLine('#100 every speaker button is at least 44x44 px', wSpk));
   // #356 (UX audit #656): 'something else', the world list, a story and an activity all show the SAME back arrow; back / pause carry an accessible label
   const shape = () => p.evaluate(() => { const b = document.getElementById('btnBack'); const r = b.getBoundingClientRect(); return { html: b.innerHTML, vis: getComputedStyle(b).visibility, x: Math.round(r.x), y: Math.round(r.y) }; });
-  const ref = await (async () => { await p.evaluate(() => { window.TAL.openHub(); window.TAL.ACT[Object.keys(window.TAL.ACT)[0]].run(() => window.TAL.openHub()); }); await L.sleep(100); return shape(); })();
+  const ref = await (async () => { await p.evaluate(() => { window.TAL.openHub(); window.TAL.ACT['story-0'].run(() => window.TAL.openHub()); }); await L.sleep(100); return shape(); })();
   const SC = { other: () => window.TAL.otherDay(), 'other-door': () => { const g = window.TAL.GROUPS.find(x => x.ids.length > 1); window.TAL.otherDay(g); } };
   const w3 = await W.walkScreens(Object.keys(SC), async id => { await p.evaluate(f => { document.querySelector('#ov').hidden = true; (new Function('return ' + f))()(); }, SC[id].toString()); await L.sleep(100); },
     async id => { const s = await shape(); return s.vis === 'visible' && s.html === ref.html && s.x === ref.x && s.y === ref.y ? true : 'back differs: ' + (s.html === ref.html) + ' ' + (s.html.includes('M9 5') ? 'arrow' : 'other') + '/' + (ref.html.includes('M9 5') ? 'arrow' : 'other') + ' ' + s.vis + ' ' + s.x + ',' + s.y + ' vs ' + ref.x + ',' + ref.y; });

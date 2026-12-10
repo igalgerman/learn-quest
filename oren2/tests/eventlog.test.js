@@ -117,7 +117,7 @@ function fakeD1() {
     D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('mid', 'mid00000', t0 - 20 * 864e5, 0, 1, JSON.stringify([{ k: 'tap', t: t0 - 20 * 864e5 }]));
     D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('yr', 'yr000000', t0 - 366 * 864e5, 0, 1, JSON.stringify([{ k: 'tap', t: t0 - 366 * 864e5 }]));
     D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('half', 'half0000', t0 - 200 * 864e5, 0, 1, JSON.stringify([{ k: 'tap', t: t0 - 200 * 864e5 }]));
-    const s30 = await (await f('/api/log/summary?days=30', H)).json();
+    const s30 = await (async () => { const real = Date.now; Date.now = () => real() + 2 * 36e5; try { return await (await f('/api/log/summary?days=30', H)).json(); } finally { Date.now = real; } })();   // #2623 the prune is hourly now: the clock is 2 h on
     ok('#641 prune: raw events older than 365 days are deleted, newer ones (20, 31, 200 days) kept', !rows().some(x => x.fam === 'yr') && ['old', 'mid', 'half'].every(k => rows().some(x => x.fam === k)) && s30.days.length === 2, JSON.stringify(rows().map(x => x.fam)));
     D1.db.exec('DELETE FROM evlog'); }
   // #641 raw read with paging and filters: /api/log/raw?from&to&sid&k&n&after|before (admin key only)
@@ -137,6 +137,17 @@ function fakeD1() {
     ok('#641 raw filters: sid and kind', (await raw(Q + '&sid=sessb000')).ev.map(e => e.i).join() === '4,5,6' && (await raw(Q + '&k=ss')).ev.map(e => e.i).join() === '1,4', '');
     const n1 = await raw('n=2'), n2 = await raw('n=2&before=' + encodeURIComponent(n1.next || ''));
     ok('#641 raw without from: newest first, before= gives the older page', n1.ev.map(e => e.i).join() === '90000,6' && n2.ev.map(e => e.i).join() === '5,4', JSON.stringify({ n1, n2 }));
+    // #2623 rows_read: the window query must not scan the table from id 1 (13-15 rows read per row returned in production)
+    { const L0 = D1.log.length; await raw(Q + '&n=3');
+      const sel = D1.log.slice(L0).filter(x => /FROM evlog/.test(x) && /at>=\?/.test(x));
+      const plan = q => D1.db.prepare('EXPLAIN QUERY PLAN ' + q).all(...(q.match(/\?/g) || []).map(() => 1)).map(r => r.detail).join(' | ');
+      const first = sel.find(x => /LIMIT 1/.test(x)), page = sel.find(x => /LIMIT 100/.test(x));
+      ok('#2623 raw window: first id comes from the at index (1 row), the page starts at that id, no full scan', !!first && !!page && /evlog_at/.test(plan(first)) && /id>=\?/.test(page) && /PRIMARY KEY/.test(plan(page)) && !/TEMP B-TREE/.test(plan(page)) && !/SCAN evlog(?! USING)/.test(plan(page)) && !/SCAN evlog(?! USING)/.test(plan(first)), JSON.stringify({ first: first && plan(first), page: page && plan(page) }));
+      const L1 = D1.log.length; await f('/api/log/summary?days=7', H);
+      const sm = D1.log.slice(L1).filter(x => /FROM evlog/.test(x) && /at>=\?/.test(x));
+      ok('#2623 summary uses the at index', sm.length > 0 && sm.every(x => /evlog_at/.test(plan(x))), JSON.stringify(sm.map(plan)));
+      const L2 = D1.log.length; await f('/api/log/summary?days=7', H); await f('/api/log/summary?days=7', H);
+      ok('#2623 GET routes do not run the prune delete every call (throttled to hourly)', D1.log.slice(L2).filter(x => /^DELETE FROM evlog/.test(x)).length === 0); }
     D1.db.exec('DELETE FROM evlog'); }
   // #1683 a retry (dup:1) stores each (session, i) once; the prv row lives in the new session; raw shows the batch arrival time and the sending session
   { const E = (i, k, x) => ({ i, t: t0 + i * 1000, k, ...(x || {}) }), cnt = async sid => ((await (await f('/api/log/raw?sid=' + sid, H)).json()).ev || []);
@@ -206,7 +217,7 @@ function fakeD1() {
   const BASE = 'http://localhost:' + srv.address().port;
   const summary = async (raw) => (await fetch(BASE + '/api/log/summary?days=1&all=1' + (raw ? '&raw=' + raw : ''), H)).json();
   const b = await chromium.launch();
-  const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
+  const ctx = await b.newContext(L.VIEWPORT); await L.fixedClock(ctx); /* #2661 */ await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE + '/'); await p.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await L.noCoach(p);
   await p.evaluate(() => { const O = window.__oren4; O.save.story.intro = 1; O.playLevel(O.ALLLV[0]); }); await sleep(400);
@@ -246,6 +257,12 @@ function fakeD1() {
     ok('#1456 the session-start event records the same build id', v.ver === ID, v.ver + ' / ' + ID); }
   { const ms = K('mis')[0] || {};
     ok('#641 mission start says why it was picked (the tap and screen that opened it, or auto)', ms.auto === 1 || (!!ms.tg && !!ms.via), JSON.stringify(ms)); }
+  { /* #3134 the tap-then-mission case (not only auto): a tap just before names its screen + target; a tap older than 3 s is not the reason */
+    const last = () => p.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'mis').pop());
+    await p.mouse.click(200, 300); await p.evaluate(() => window.OREN.evMission('m-tap')); const a = await last();
+    await p.waitForTimeout(3300); await p.evaluate(() => window.OREN.evMission('m-old')); const b = await last();
+    ok('#3134 a tap right before a mission start: the start carries its tap target (tg) and screen (via), not auto', a && !a.auto && 'tg' in a && 'via' in a && a.how === 'child', JSON.stringify(a));
+    ok('#3134 a tap older than 3 s is not the reason: the start is auto', b && b.auto === 1 && !b.tg, JSON.stringify(b)); }
   // #730 mission ends: mdone / mskip / mleft, each written once (DAYLOG end paths)
   { const r = await p.evaluate(() => { const O = window.OREN, DL = window.DAYLOG; const ids = window.TAL.dailyPool().slice(0, 4); if (DL.cur()) DL.end('b'); const n0 = O.evBuf().length;
       DL.begin(ids[0]); DL.end('c', 3); DL.end('c', 3);      /* done (2nd end ignored) */
@@ -256,6 +273,27 @@ function fakeD1() {
       return { ids, ev: O.evBuf().slice(n0).filter(e => /^m(done|skip|left)$/.test(e.k)).map(e => [e.k, e.m, typeof e.sec]) }; });
     ok('#730 mdone, mskip, mleft: one event per mission end, with mission id and seconds; parent skip and break write none',
       JSON.stringify(r.ev) === JSON.stringify([['mdone', r.ids[0], 'number'], ['mskip', r.ids[1], 'number'], ['mleft', r.ids[2], 'number'], ['mleft', r.ids[3], 'number']]), JSON.stringify(r)); }
+  // #3122 why a mission or an arcade round was left: next / same for a restart; back, other for an arcade round left before its end
+  { const r = await p.evaluate(async () => { const O = window.OREN, DL = window.DAYLOG, sl = ms => new Promise(r => setTimeout(r, ms)); const ids = window.TAL.dailyPool().slice(0, 2);
+      if (DL.cur()) DL.end('b'); const n0 = O.evBuf().length; const mk = () => O.evBuf().slice(n0).filter(e => e.k === 'mleft').map(e => [e.m, e.why]);
+      DL.begin(ids[0]); DL.cur().n = 2; DL.begin(ids[0]); DL.cur().n = 2; DL.begin(ids[1]); DL.cur().n = 2; DL.end('c', 3);
+      const miss = mk(); 
+      window.__arc.start('mole'); await sl(300); document.querySelector('#btnBack').click(); await sl(200);
+      window.__arc.start('mole'); await sl(300); O.showMap(); await sl(200);
+      const arc = O.evBuf().filter(e => /^arc-/.test(e.m || '') && e.k === 'mleft').map(e => [e.m, e.why, typeof e.sec]);
+      return { ids, miss, arc }; });
+    ok('#3122 a mission left because another began says next; the same mission again says same', JSON.stringify(r.miss) === JSON.stringify([[r.ids[0], 'same'], [r.ids[0], 'next']]), JSON.stringify(r.miss));
+    ok('#3122 an arcade round left by back writes one mleft (reason back, seconds); left by another screen says other', JSON.stringify(r.arc) === JSON.stringify([['arc-mole', 'back', 'number'], ['arc-mole', 'other', 'number']]), JSON.stringify(r.arc)); }
+  // #3122 a hidden tab and the time limit during an arcade round are written at once, with their own reason (no screen change follows); the round then goes on and its end keeps its seconds
+  { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); const mk = () => O.evBuf().filter(e => /^arc-/.test(e.m || '') && e.k === 'mleft').map(e => [e.m, e.why]);
+      const vis = v => { Object.defineProperty(document, 'visibilityState', { get: () => v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
+      const base = mk().length; window.__arc.start('mole'); await sl(300); vis('hidden'); await sl(100); vis('visible'); await sl(100);
+      const hid = mk().slice(base); window.TAL.askStop(); await sl(200); const tim = mk().slice(base);
+      const o = Date.now; Date.now = () => o.call(Date) + 60000; try { window.__arc.finish(5); } finally { Date.now = o; } await sl(200);
+      const end = O.evBuf().filter(e => e.k === 'mdone' && e.m === 'arc-mole').pop();
+      return { hid, tim, dur: end && end.sec }; });
+    ok('#3122 a hidden tab in an arcade round writes one mleft with reason hidden; the time limit writes timeout; the end still has its seconds',
+      JSON.stringify(r.hid) === JSON.stringify([['arc-mole', 'hidden']]) && JSON.stringify(r.tim) === JSON.stringify([['arc-mole', 'hidden'], ['arc-mole', 'timeout']]) && r.dur >= 59, JSON.stringify(r)); }
   // #1528 x.sc is the time the tab was visible: 600 s in the mission, 500 s of it hidden -> about 100 s (not 600)
   { const r = await p.evaluate(() => { const DL = window.DAYLOG, id = window.TAL.dailyPool()[0]; if (DL.cur()) DL.end('b');
       const vis = v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
@@ -280,7 +318,8 @@ function fakeD1() {
         const pe = cnt('path').slice(n0), e = pe[0] || {}; const ps = Object.keys(e).filter(k => /^p\d+$/.test(k)).sort().map(k => e[k]);
         const m0 = cnt('mis').length; T.openStories(() => {}); await sl(100); const card = document.querySelector('#sTal .actc'); if (card) card.click(); await sl(200);
         const ms = cnt('mis').slice(m0);
-        return { n: pe.length, dm: e.dm, cnt: e.n, ps, len: d.t.length, mis: ms.map(x => [x.m, x.via]), card: !!card }; });
+        /* the #685 break (every 3rd day) is added after the path event: count the missions only */
+        return { n: pe.length, dm: e.dm, cnt: e.n, ps, len: d.t.filter(x => !/^ask:/.test(x)).length, mis: ms.map(x => [x.m, x.via]), card: !!card }; });
       const SRCS = ['first', 'engine', 'random', 'surprise', 'review', 'vary', 'english', 'parent'];
       ok('#839 a built path -> one path event: domain, steps in order, each with a known source', r.n === 1 && r.dm === 'math' && r.cnt === r.len && r.ps.length === r.len && r.ps.every(x => SRCS.includes(x.split(':').pop())) && r.ps.some(x => /:(engine|random)$/.test(x)), JSON.stringify(r));
       ok('#839 a story opened from the list -> a mission begin with via stories-list', r.card && r.mis.length === 1 && /^story-/.test(r.mis[0][0]) && r.mis[0][1] === 'stories-list', JSON.stringify(r)); }
@@ -308,7 +347,8 @@ function fakeD1() {
         const he = cnt('heroev').slice(h0); window.__hero = false; return he.map(e => [e.m, e.off, e.why]); });
       ok('#1926 hero offer evaluation is logged: not offered (too few questions left), with the rule', r.length === 1 && r[0][1] === 0 && r[0][2] === 'few-left', JSON.stringify(r)); }
     await cq.close();
-    await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });   await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
+    await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });
+    await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
   ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0, '');
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
   ok('answers carry the time to answer and the question id', K('ans').length === 3 && K('ans').every(e => e.ms >= 0 && e.q && e.m === q0.m), JSON.stringify(K('ans')));
@@ -349,7 +389,9 @@ function fakeD1() {
       ok('#1736 the drop / send-state markers of an automated page carry bot:1', m.length >= 1 && B.every(e => e.bot === 1), JSON.stringify({ n: B.length, m: m.length, nobot: B.filter(e => e.bot !== 1).map(e => e.k) })); }
     // a failed send puts the batch back: when the buffer is full again the cut events are counted too
     const d0 = st.drop; await p.evaluate(() => { for (let k = 0; k < 50; k++) window.OREN.track('tap', { s: 'x', tg: '#e' + k }); }); const d1 = (await p.evaluate(() => window.OREN.evlog())).drop;
-    ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 >= d0 + 50, d0 + ' -> ' + d1);
+    ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 === d0 + 50, d0 + ' -> ' + d1);   // #2774 exact: the buffer is full, so each of the 50 new events cuts exactly one old one
+    { await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('hide'); }); await sleep(300); const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('oren4-ev') || 'null')); const lg = await p.evaluate(() => window.OREN.evlog());
+      ok('#2774 the drop count is kept with the buffer on the device (survives a reload)', kept && kept.drop > 0 && kept.drop <= lg.drop && typeof kept.dm === 'number', JSON.stringify({ kd: kept && kept.drop, kdm: kept && kept.dm, d: lg.drop })); }
     FAIL = false; await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('tick'); }); await sleep(600);
     ok('back online: the next send carries the kept events', (await p.evaluate(() => window.OREN.evlog().buf)) <= 400, JSON.stringify(await p.evaluate(() => window.OREN.evlog())));
     { const tot = (await p.evaluate(() => window.OREN.evlog())).drop; const mk = ((await (await fetch(BASE + '/api/log/raw?k=drp&sid=' + (await p.evaluate(() => window.OREN.evlog().sid)) + '&n=5000', H)).json()).ev || []).sort((a, b) => a.i - b.i);   // #1728 asked by kind: the backlog now lands in one go, so the marker is no longer among the newest 500
@@ -358,6 +400,9 @@ function fakeD1() {
   { FAIL = true; const r = await p.evaluate(async () => { const O = window.OREN; window.__logGap = 0; O.evFlush('tick'); await new Promise(r => setTimeout(r, 300)); const d0 = O.evlog().drop;
       for (let k = 0; k < 300; k++) O.track('tap', { s: 'x', tg: '#f' + k }); O.evFlush('tick'); await new Promise(r => setTimeout(r, 500)); return { d0, d1: O.evlog().drop, buf: O.evlog().buf }; });
     ok('#1072 re-queue after a failed send never exceeds the cap and counts what it cuts', r.buf <= 600 && r.d1 >= r.d0, JSON.stringify(r));
+  // #3166 the real runaway guard (EV.cap = 20000): at the cap new events are not kept, but counted in EV.drop
+  { const r = await p.evaluate(() => { const E = window.__EV, O = window.OREN; const cap = E.cap, n0 = E.n; E.n = E.cap; const d0 = E.drop, b0 = E.buf.length; for (let k = 0; k < 5; k++) O.track('tap', { s: 'x', tg: '#cap' + k }); const r = { cap, d: E.drop - d0, b: E.buf.length - b0 }; E.n = n0; return r; });
+    ok('#3166 the 20000 runaway guard keeps nothing past the cap and counts every cut event in drop', r.cap === 20000 && r.d === 5 && r.b === 0, JSON.stringify(r)); }
     FAIL = false; await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(600); }
   // #1450 a long session is recorded to its end (no 2000 cap); the session-end event reports failed sends
   { const st = await p.evaluate(() => { for (let k = 0; k < 2500; k++) window.OREN.track('tap', { s: 'x', tg: '#c' + k }); const O = window.OREN; return { ...O.evlog(), lastEv: O.evBuf().pop().tg }; });
@@ -415,7 +460,7 @@ function fakeD1() {
     // session end carries the counters
     await p2.evaluate(() => dispatchEvent(new Event('pagehide'))); await sleep(500);
     const se = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid + '&k=se&n=10', H)).json()).ev || [])[0] || {};
-    ok('#1602 the session-end event carries the send counters', se.k === 'se' && se.srv === 2 && se.abt === 1 && se.ok > 0 && 'bcn' in se && 'shd' in se, JSON.stringify(se));
+    ok('#1602 the session-end event carries the send counters', se.k === 'se' && se.srv === 2 && se.abt === 1 && se.ok > 0 && 'bcn' in se && 'shd' in se && typeof se.fail === 'number', JSON.stringify(se));
     // screenshots: own request, one at a time, after their event landed; one that fails twice is dropped and counted
     MODE.slow = 0; const w0 = WIRE.length;
     const r2 = await p2.evaluate(async () => { const O = window.OREN, S = window.SHOTS, J = 'data:image/jpeg;base64,' + btoa('x'.repeat(900)); O.track('help', { h: 'tip' }); const i1 = O.evBuf().pop().i; O.track('help', { h: 'tip2' }); const i2 = O.evBuf().pop().i;
@@ -510,14 +555,14 @@ function fakeD1() {
   // #1681 a page open across a deploy notices the new build and reloads at home (never during a mission); every log batch carries its build id
   { MODE.build = 'aaaaaaa'; const c6 = await b.newContext(L.VIEWPORT); await c6.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__logGap = 0; });
     const p6 = await c6.newPage(); await p6.goto(BASE + '/'); await p6.waitForFunction(() => window.OREN && window.OREN.family && window.__BUILD === 'aaaaaaa' && window.__buildCheck, null, { timeout: 20000 }); await L.noCoach(p6);
-    await p6.evaluate(() => { window.__marker1681 = 1; const O = window.__oren4; O.save.story.intro = 1; O.save.frt = 77; window.OREN.persist(); O.playLevel(O.ALLLV[0]); }); await sleep(500);
+    await p6.evaluate(() => { window.__marker1681 = 1; const O = window.__oren4; O.save.story.intro = 1; O.save.frt = 77; O.save.k1681 = 77; window.OREN.persist(); O.playLevel(O.ALLLV[0]); }); await sleep(500);
     const sid6 = await p6.evaluate(() => window.OREN.evlog().sid);
     await p6.evaluate(() => window.OREN.track('tap', { s: 'x', tg: '#b1681' })); await p6.evaluate(() => window.OREN.flush && window.OREN.flush('sync')); await sleep(300);
     MODE.build = 'bbbbbbb'; await p6.evaluate(() => window.__buildCheck()); await sleep(1500);
     ok('#1681 the new build is seen, but a running mission is never interrupted', await p6.evaluate(() => window.__marker1681 === 1 && window.__BUILD === 'aaaaaaa' && !document.getElementById('sPlay').hidden));
     const nav = p6.waitForFunction(() => window.__BUILD === 'bbbbbbb' && window.OREN && window.OREN.family, null, { timeout: 20000 });
     await p6.evaluate(() => { window.__oren4.showMap(); }); await nav;
-    const rl = await p6.evaluate(() => ({ m: window.__marker1681, g: window.OREN.save.frt, b: window.__BUILD })); ok('#1681 back at home the page reloads onto the new build, and the progress is still there', rl.m === undefined && rl.g === 77 && rl.b === 'bbbbbbb', JSON.stringify(rl));
+    const rl = await p6.evaluate(() => ({ m: window.__marker1681, g: window.OREN.save.k1681, b: window.__BUILD })); ok('#1681 back at home the page reloads onto the new build, and the progress is still there', rl.m === undefined && rl.g === 77 && rl.b === 'bbbbbbb', JSON.stringify(rl));
     const seen = WIRE.filter(w => w.sid === sid6); ok('#1681 every log batch of the old page carries its build id', seen.length > 0 && seen.every(w => w.ver === 'aaaaaaa'), JSON.stringify(seen));
     await c6.close(); MODE.build = ''; }
   // #1604 the test setup stubs the production log address: a page on an artifact host that posts there lands on the stub (never the network), and the suite would fail at exit

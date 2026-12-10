@@ -82,6 +82,14 @@ function nikQ(r,i,n){const learned=learnedAt(r);const kind=i<n*.4?'hs':i<n*.75?'
   const os=shuffle([w,...ds]);return {pr:`<div class="gp-ear">👂</div><div class="qq">אֵיזוֹ מִלָּה שָׁמַעְתָּ?</div>`,opts:os.map(x=>x.w),ans:os.indexOf(w),cls:'tx',
     play:()=>sayW(w),auto:1,playLbl:'שׁוּב',say:'איזו מילה שמעת',explain:`${pic(w)}<span class="bigw">${w.w}</span>`,bank:'gp-nik',bkey:w.w,key:'rw'+w.w,chk:{t:'word',w:w.w}};}
 function nikRound(r,back){const n=5;T.quiz({id:'nik-'+(r+1),title:RUNG[r].n,bg:'city',back,n,gen:i=>nikQ(r,i,n),doneTitle:'עָלִיתָ בַּסֻּלָּם!'});}
+/* #2389 a short mixed review of the nikud learned so far (rungs up to the current one, mixed): the word is SHOWN with its nikud and the kid reads it; the 🔊 is optional (never automatic), the voice is the game's fixed one */
+function nikMixQ(i){const cur=level('nik',RUNG.length)-1,r=Math.floor(Math.random()*(cur+1)),learned=learnedAt(r),pool=poolAt(r).filter(w=>w.s1),w=lword('gp-nik',pool,focusAt(r).filter(x=>x.s1));
+  if(i%2){const os=sylOpts(w,learned);return {pr:`<div class="bigw">${hi(w)}</div><div class="qq">בְּאֵיזוֹ הֲבָרָה מַתְחִילָה הַמִּלָּה?</div>`,opts:os.map(o=>o.s),ans:os.findIndex(o=>o.s===w.s1.s),cls:'tx big2',
+    play:()=>sayW(w),playLbl:'שְׁמַע',say:'באיזו הברה מתחילה המילה',bank:'gp-nik',bkey:w.w,key:'mv'+w.w,chk:{t:'syl',w:w.w}};}
+  const diff=pool.filter(x=>x!==w&&!sameSound(x.f,w.f)),ds=shuffle(diff).slice(0,2),os=shuffle([w,...ds]);
+  return {pr:`<div class="qq">אֵיזוֹ מִלָּה מַתְחִילָה כָּךְ?</div><div class="bigw gp-syl">${w.s1.s}</div>`,opts:os.map(x=>x.w),ans:os.indexOf(w),cls:'tx',say:'איזו מילה מתחילה כך',
+    play:()=>sayW(w),playLbl:'שְׁמַע',reveal:()=>sayW(w),explain:`<span class="bigw">${hi(w)}</span>`,bank:'gp-nik',bkey:w.w,key:'ms'+w.s1.s,chk:{t:'start',syl:w.s1.s,w:w.w}};}
+function nikMixRound(back){T.quiz({id:'nik-mix',title:'חוֹזְרִים עַל הַנִּקּוּד',bg:'city',back,n:5,gen:nikMixQ,doneTitle:'כָּל הַכָּבוֹד!'});}
 function nikIntro(r,back){O.setScreen('sTal','city',back);T.hudT('סֻלַּם הַנִּקּוּד');const R=RUNG[r];const s=$('#sTal');s.innerHTML='';
   const ex=shuffle(focusAt(r).filter(w=>w.s1)).slice(0,3);O.sayNow=R.n+'. כמו במילים: '+ex.map(w=>plainHe(w.w)).join(', ');
   const card=h('div','prq tqc gp-intro',`<div class="gp-new">חָדָשׁ!</div><div class="gp-sign">${R.ex}</div><div class="qq">${R.say}</div>`);
@@ -187,7 +195,7 @@ const STORIES=[
   q:[['אֵיךְ קוֹרְאִים לַגּוּר?','בּוּבִּי',['שׁוֹקוֹ','רֶקְס']],['לָמָּה רַעַשׁ שֶׁל מְכוֹנִית מַפְחִיד כְּלָבִים?','כִּי כְּלָבִים שׁוֹמְעִים טוֹב מְאוֹד',['כִּי כְּלָבִים לֹא שׁוֹמְעִים','כִּי כְּלָבִים אוֹהֲבִים מְכוֹנִיּוֹת']],['מָה קָרָה רִאשׁוֹן?','בּוּבִּי בָּרַח',['גִּיל שָׁמַע נְבִיחָה','אִמָּא הִסְבִּירָה עַל כְּלָבִים']]]},
  {t:'הַמִּגְדָּל שֶׁל יוֹנִי',hw:[['מִגְדָּל','🗼'],['מִקֻּבִּיּוֹת','🧱'],['הִתְפַּזְּרוּ','💥']],spr:['tower','puzzle'],gk:'value',goal:'כשמשהו נהרס, נרגעים ומנסים שוב',les:1,s:['יוֹנִי בָּנָה מִגְדָּל גָּבוֹהַּ מִקֻּבִּיּוֹת.','הוּא שָׂם קֻבִּיָּה עַל קֻבִּיָּה, לְאַט לְאַט.','אָחִיו הַקָּטָן רָץ וְנָגַע בַּמִּגְדָּל.','הַמִּגְדָּל נָפַל, וְכָל הַקֻּבִּיּוֹת הִתְפַּזְּרוּ.','יוֹנִי כָּעַס, אֲבָל הוּא נָשַׁם עָמֹק וְנִרְגַּע.','"לֹא נוֹרָא, אֶפְשָׁר לְנַסּוֹת שׁוּב! בּוֹא נִבְנֶה בְּיַחַד," הוּא אָמַר.'],
   q:[['לָמָּה הַמִּגְדָּל נָפַל?','כִּי הָאָח הַקָּטָן נָגַע בּוֹ',['כִּי הָיְתָה רוּחַ','כִּי יוֹנִי קָפַץ']],['מָה לָמַדְנוּ מִיּוֹנִי?','כְּשֶׁמַּשֶּׁהוּ נֶהֱרָס, נִרְגָּעִים וּמְנַסִּים שׁוּב',['כְּשֶׁמַּשֶּׁהוּ נֶהֱרָס, צוֹעֲקִים','לֹא בּוֹנִים אַף פַּעַם']],['מָה קָרָה רִאשׁוֹן?','יוֹנִי בָּנָה מִגְדָּל',['הַמִּגְדָּל נָפַל','יוֹנִי חִיֵּךְ']]]},
- {t:'הַצִּפּוֹר הַקְּטַנָּה',hw:[['בְּקֵן','🪺'],['צִפּוֹר','🐦'],['כְּנָפַיִם','🪽']],spr:['bird','tree'],gk:'value',goal:'גם כשמפחדים, אפשר לנסות',les:0,s:['בְּקֵן עַל הָעֵץ גָּרָה צִפּוֹר קְטַנָּה.','כָּל הַצִּפֳּרִים עָפוּ, אֲבָל הִיא פָּחֲדָה.','אִמָּא שֶׁלָּהּ אָמְרָה: "תְּנַסִּי, אֲנִי כָּאן."','הַצִּפּוֹר פָּתְחָה כְּנָפַיִם וְקָפְצָה.','הִיא עָפָה עַד הָעֵץ הַשֵּׁנִי!','מֵאָז הִיא עָפָה כָּל יוֹם.'],
+ {t:'הַצִּפּוֹר הַקְּטַנָּה',hw:[['בְּקֵן','🪺'],['צִפּוֹר','🐦'],['כְּנָפַיִם','🕊️']],spr:['bird','tree'],gk:'value',goal:'גם כשמפחדים, אפשר לנסות',les:0,s:['בְּקֵן עַל הָעֵץ גָּרָה צִפּוֹר קְטַנָּה.','כָּל הַצִּפֳּרִים עָפוּ, אֲבָל הִיא פָּחֲדָה.','אִמָּא שֶׁלָּהּ אָמְרָה: "תְּנַסִּי, אֲנִי כָּאן."','הַצִּפּוֹר פָּתְחָה כְּנָפַיִם וְקָפְצָה.','הִיא עָפָה עַד הָעֵץ הַשֵּׁנִי!','מֵאָז הִיא עָפָה כָּל יוֹם.'],
   q:[['מָה לָמַדְנוּ מֵהַצִּפּוֹר?','גַּם כְּשֶׁמְּפַחֲדִים, אֶפְשָׁר לְנַסּוֹת',['שֶׁצָּרִיךְ תָּמִיד לְהִשָּׁאֵר בַּקֵּן','שֶׁצִּפֳּרִים לֹא עָפוֹת']],['לָמָּה הַצִּפּוֹר לֹא עָפָה בַּהַתְחָלָה?','כִּי הִיא פָּחֲדָה',['כִּי הִיא הָיְתָה רְעֵבָה','כִּי יָרַד גֶּשֶׁם']],['מָה קָרָה רִאשׁוֹן?','אִמָּא אָמְרָה לָהּ לְנַסּוֹת',['הַצִּפּוֹר עָפָה עַד הָעֵץ הַשֵּׁנִי','הַצִּפּוֹר עָפָה כָּל יוֹם']]]},
  {t:'הַפָּנָס שֶׁל סַבָּא',hw:[['הַחַשְׁמַל','⚡'],['פָּנָס','🔦'],['צֵל','👤']],spr:['lantern','moon'],gk:'sci',goal:'צל נוצר כשמשהו עוצר את האור',les:1,s:['בַּלַּיְלָה הַחַשְׁמַל בַּבַּיִת כָּבָה.','הָיָה חֹשֶׁךְ גָּמוּר, וְתָמָר לֹא רָאֲתָה כְּלוּם.','סַבָּא הוֹצִיא פָּנָס יָשָׁן מֵהָאָרוֹן.','הוּא הִדְלִיק אוֹתוֹ, וְהַחֶדֶר הִתְמַלֵּא בְּאוֹר.','תָּמָר שָׂמָה יָד מוּל הַפָּנָס, וְעַל הַקִּיר הוֹפִיעַ צֵל.','סַבָּא הִסְבִּיר: "הַיָּד עוֹצֶרֶת אֶת הָאוֹר, וְכָכָה נוֹצָר צֵל."'],
   q:[['לָמָּה הָיָה חֹשֶׁךְ בַּבַּיִת?','כִּי הַחַשְׁמַל כָּבָה',['כִּי הָיָה עָנָן','כִּי תָּמָר יָשְׁנָה']],['לָמָּה הוֹפִיעַ צֵל עַל הַקִּיר?','כִּי הַיָּד עָצְרָה אֶת הָאוֹר',['כִּי הַחַשְׁמַל חָזַר','כִּי הַקִּיר הָיָה שָׁחֹר']],['מָה קָרָה רִאשׁוֹן?','הַחַשְׁמַל כָּבָה',['סַבָּא הִדְלִיק פָּנָס','הוֹפִיעַ צֵל עַל הַקִּיר']]]},
@@ -218,8 +226,8 @@ const RHY_RAW=`עִפָּרוֹן|pencil on בַּלּוֹן לִימוֹן
 דְּרָקוֹן|dragon on חַלּוֹן סַבּוֹן
 יַהֲלוֹם|gem on חֲלוֹם שָׁלוֹם
 דָּג|fish ag גַּג חַג
-קֶשֶׁת|rainbow esh רֶשֶׁת
-נֶשֶׁר|eagle esh גֶּשֶׁר קֶשֶׁר
+קֶשֶׁת|rainbow eshet רֶשֶׁת
+נֶשֶׁר|eagle eshar גֶּשֶׁר קֶשֶׁר
 כּוֹכָב|star av זָהָב
 צָב|turtle av חָלָב
 אַרְנָב|rabbit av זָנָב
@@ -228,12 +236,12 @@ const RHY_RAW=`עִפָּרוֹן|pencil on בַּלּוֹן לִימוֹן
 פֶּרַח|flower ach קֶרַח
 תַּפּוּחַ|apple ach לוּחַ רוּחַ
 לֵב|heart ev זְאֵב כְּאֵב
-סִירָה|boat ia שִׁירָה דִּירָה
-מִטְרִיָּה|umbrella ia סִפְרִיָּה
+סִירָה|boat ira שִׁירָה דִּירָה
+מִטְרִיָּה|umbrella iya סִפְרִיָּה
 עֵץ|tree etz קוֹפֵץ נוֹצֵץ
 דֶּגֶל|flag egel רֶגֶל עֵגֶל
-כּוֹבַע|hat va צֶבַע אֶצְבַּע
-לֶהָבָה|flame va אַהֲבָה
+כּוֹבַע|hat ova צֶבַע אֶצְבַּע
+לֶהָבָה|flame ava אַהֲבָה
 כַּדּוּר|ball ur תַּנּוּר צִיּוּר
 צִפּוֹר|bird or כִּנּוֹר אוֹר
 עָנָן|cloud an גַּנָּן
@@ -256,7 +264,7 @@ function rhyQ(used){const s=lword('gp-rhy',used?RHY.filter(x=>!used.has(x.w)):RH
   for(const x of shuffle(RHY.filter(x=>x.f!==s.f).flatMap(x=>[x.w,...x.r]))){if(ds.length>=2)break;if(!ds.includes(x))ds.push(x);}
   const os=shuffle([a,...ds]);let card=null;
   return {pr:`<div class="gp-rhy">${pic(s)}<div class="bigw">${s.w}</div></div><div class="qq">מָה מִתְחָרֵז?</div>`,opts:os,ans:os.indexOf(a),cls:'tx',
-    play:()=>{card=document.querySelector('#sTal .tqc');rhySay(s,os,card);},auto:1,playLbl:'שׁוּב',say:plainHe(RHY_ASK+s.w),
+    play:()=>{card=document.querySelector('#sTal .tqc');rhySay(s,os,card);const chs=document.querySelector('#sTal .chs');if(chs)chs.addEventListener('click',()=>{rhyTok++;},true);}/* #2954 an answer cancels the pending choice read-out */,auto:1,playLbl:'שׁוּב',say:plainHe(RHY_ASK+s.w),
     explain:`<span class="bigw">${s.w} · ${a}</span>`,reveal:()=>O.say(s.w+', '+a),bank:'gp-rhy',bkey:s.w,key:s.w,chk:{w:s.w,a,f:s.f}};}
 /* a round of 5 different words (the learning engine alone may offer the same unseen word again) */
 function rhyRound(back){const used=new Set();T.quiz({id:'read-rhyme',title:'מִלִּים מִתְחָרְזוֹת',bg:'city',back,n:5,gen:i=>{if(!i)used.clear();return rhyQ(used);}});}
@@ -264,7 +272,7 @@ function rhyRound(back){const used=new Set();T.quiz({id:'read-rhyme',title:'מִ
 const speakList=()=>[...new Set(RHY.flatMap(s=>[RHY_ASK+s.w,s.w,...s.r,...s.r.map(a=>s.w+', '+a)]))];
 
 /* ---------- names for the parents' skills view (no nikud) ---------- */
-const SKILLS={'read-nik':'סולם הניקוד: הברות ומילים','nik-1':'ניקוד: קמץ ופתח (אַ)','nik-2':'ניקוד: חיריק (אִי)','nik-3':'ניקוד: חולם (אוֹ)','nik-4':'ניקוד: שורוק וקובוץ (אוּ)','nik-5':'ניקוד: צירי וסגול (אֶ)','nik-6':'ניקוד: שווא',
+const SKILLS={'nik-mix':'ניקוד: חזרה מעורבת על מה שלמדנו (שמיעה רשות)','read-nik':'סולם הניקוד: הברות ומילים','nik-1':'ניקוד: קמץ ופתח (אַ)','nik-2':'ניקוד: חיריק (אִי)','nik-3':'ניקוד: חולם (אוֹ)','nik-4':'ניקוד: שורוק וקובוץ (אוּ)','nik-5':'ניקוד: צירי וסגול (אֶ)','nik-6':'ניקוד: שווא',
  'read-sound':'מודעות פונולוגית: הצליל הפותח (שמיעה בלבד)','snd-1':'צליל פותח: אות (3 אפשרויות)','snd-2':'צליל פותח: אות (4 אפשרויות)','snd-3':'צליל פותח: הברה',
  'write-spell':'כתיב: שומעים מילה וכותבים מאותיות','spell-1':'כתיב: מילים של 2-3 אותיות','spell-2':'כתיב: מילים של 4 אותיות','spell-3':'כתיב: מילים של 5+ אותיות',
  'read-flu':'שטף קריאה: מילים ב-45 שניות (שיא אישי)','read-rhyme':'מודעות פונולוגית: חרוזים (שומעים מילה ובוחרים מילה שמתחרזת)','write-trace':'כתיבת אותיות (כולל אותיות סופיות)',
@@ -273,13 +281,14 @@ const SKILLS={'read-nik':'סולם הניקוד: הברות ומילים','nik-1
 
 /* ---------- registration ---------- */
 const ACTS={
- read:[{id:'read-nik',name:'סֻלַּם הַנִּקּוּד',icon:()=>'<span class="gp-ic">בָּ</span>',run:nikMenu},
+ read:[{id:'nik-mix',name:'חוֹזְרִים עַל הַנִּקּוּד',icon:()=>'<span class="gp-ic">אֶ</span>',run:nikMixRound},
+  {id:'read-nik',name:'סֻלַּם הַנִּקּוּד',icon:()=>'<span class="gp-ic">בָּ</span>',run:nikMenu},
   {id:'read-sound',name:'מָה שׁוֹמְעִים בַּהַתְחָלָה?',icon:()=>'<span style="font-size:34px">👂</span>',run:back=>sndRound(back)},
   {id:'read-flu',name:'מֵרוֹץ מִלִּים',icon:()=>'<span style="font-size:34px">⏱️</span>',noMenu:true,run:race},
   {id:'read-rhyme',name:'מִלִּים מִתְחָרְזוֹת',icon:()=>'<span style="font-size:34px">🎵</span>',run:rhyRound}],
  write:[{id:'write-spell',name:'כּוֹתְבִים מִלִּים',icon:()=>T.X.abc,run:back=>spell(back)}]};
 function addAct(bid,a){const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;b.acts.push(a);T.ACT[a.id]=a;a.b=b;}
 function register(){Object.entries(ACTS).forEach(([bid,as])=>as.forEach(a=>addAct(bid,a)));}
-window.GAPS={register,ACTS,WD,parse,hi,level,nikMenu,nikRound,nikIntro,nikQ,RUNG,sndQ,sndRound,spell,race,raceRun,RHY,rhyQ,rhyRound,speakList,FINALS,finNote,STORIES,STORY_Q,SKILLS,sameSound,
+window.GAPS={register,ACTS,WD,parse,hi,level,nikMixQ,nikMixRound,nikMenu,nikRound,nikIntro,nikQ,RUNG,sndQ,sndRound,spell,race,raceRun,RHY,rhyQ,rhyRound,speakList,FINALS,finNote,STORIES,STORY_Q,SKILLS,sameSound,
   set dict(v){dict=v;dictTried=true;}};
 })();

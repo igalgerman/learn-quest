@@ -7,7 +7,7 @@ const { chromium } = require('playwright'); const sleep = L.sleep;
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
 (async () => {
-  const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
+  const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT); await L.fixedClock(ctx); /* #2661 */
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true;
     const fake = { log: [], speaking: false, speak(u) { this.log.push(u.text); }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
     Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true }); });
@@ -46,7 +46,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const w = await p.evaluate(() => window.FRIEND.word || '');
   ok('"first letter": the picture\'s word is said', !!w && await has(s, w), JSON.stringify({ w, s }));
   const ii = await V(KN.first.intro), nq = x => x.replace(/[\u0591-\u05C7]/g, '');
-  ok('#53 first time in a new kind of task: the friend says what to do (once, saved)', s.some(x => nq(x).includes(ii)) && await p.evaluate(() => !!window.OREN.save.frk.first), JSON.stringify(s));
+  ok('#53 first time in a new kind of task: the friend says what to do (once, saved)', s.some(x => nq(x).includes(ii)) && await p.evaluate(() => !!window.OREN.save.met.first), JSON.stringify(s));
   ok('#53 ...then the question, never two sentences before it (the goal waits this time)', s.length >= 2 && nq(s[0]).includes(ii) && /באיזו אות/.test(nq(s[s.length - 1])) && !s.slice(0, -1).some(x => /באיזו אות/.test(nq(x))), JSON.stringify(s));
   claimed = await p.evaluate(() => !!window.__claim);
   ok('#767 the question is said once, after the friend\'s sentence (the auto-read was claimed at step start)', claimed && s.filter(x => /באיזו אות/.test(nq(x))).length === 1, JSON.stringify({ claimed, s }));
@@ -112,7 +112,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     const sf0 = {}; Object.entries(F.EVENTS).forEach(([k, e]) => { sf0[k] = e.sfx; e.sfx = () => snd.push(k); });
     F.mount(); F.question({}, null, { id: 'none', i: 1 });   /* a kind without its own praise: the event's own line */
     const run = k => { F.reset(); if (k === 'right') F.onCorrect({}); else if (k === 'wrong') F.onWrong({}); else if (k === 'streak') { F.onCorrect({}); F.onCorrect({}); F.onCorrect({}); }
-      else if (k === 'done') O.emit('tlDone', 'x', 3); else if (k === 'newtype') { delete O.save.frk.know; F.question({}, document.querySelector('#sTal .tqc'), { id: 'sci-x', i: 0 }); } };
+      else if (k === 'done') O.emit('tlDone', 'x', 3); else if (k === 'newtype') { delete (O.save.frk || {}).know; delete (O.save.met || {}).know; F.question({}, document.querySelector('#sTal .tqc'), { id: 'sci-x', i: 0 }); } };
     for (const k of ['right', 'wrong', 'streak', 'done', 'newtype']) { lines[k] = []; for (let j = 0; j < 2; j++) { snd.length = 0; run(k); await w(k === 'done' ? 150 : k === 'newtype' ? 80 : 0); lines[k].push([F.last, snd[snd.length - 1]]); } }
     Object.entries(sf0).forEach(([k, f]) => { F.EVENTS[k].sfx = f; }); const ov = document.querySelector('#ov'); if (ov) ov.hidden = true; return lines; });
   const evOk = Object.entries(ev).every(([k, r]) => r.every(([t, sn]) => sn === k && t === (k === 'newtype' ? KN.know.intro : FX.ev[k])));
@@ -196,7 +196,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await sleep(1500); await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(200);
   // closing and reopening, and skipping a day: a new page from that save (yesterday's path, two days ago) goes on at 1.2
   const json = await p.evaluate(() => { const sv = JSON.parse(localStorage.getItem('oren4-v1')); sv.daily.d = '2000-01-01'; return JSON.stringify(sv); });
-  const reopen = async (j, f) => { const c2 = await b.newContext(L.VIEWPORT); await c2.addInitScript(j => { try { localStorage.clear(); localStorage.setItem('oren4-v1', j); } catch (e) {} window.__fast = true; window.__noFamily = true;
+  const reopen = async (j, f) => { const c2 = await b.newContext(L.VIEWPORT); await L.fixedClock(c2); await c2.addInitScript(j => { try { localStorage.clear(); localStorage.setItem('oren4-v1', j); } catch (e) {} window.__fast = true; window.__noFamily = true;
       const fake = { log: [], speaking: false, speak(u) { this.log.push(u.text); }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
       Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true }); }, j);
     const p2 = await c2.newPage(); const e2 = []; p2.on('pageerror', e => e2.push(e.message)); await p2.goto(L.URL); await L.noCoach(p2); const r = await p2.evaluate(f); await sleep(300); await c2.close(); return { r, e2 }; };
@@ -215,9 +215,9 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#386 end of the day: a hint for tomorrow (next chapter: we sail to the island of clocks)', fin.h.endsWith(fin.hint) && /מַפְלִיגִים אֶל אִי הַשְּׁעוֹנִים/.test(fin.h) && await voiced(s, fin.hint), JSON.stringify({ fin, s }));
   await L.shot(p, { path: L.SHOTDIR + '/story-hint-' + L.variant + '.png' });
   ok('#386 family save: the device further on in the story wins', await p.evaluate(() => { const M = window.STORYMIX; return JSON.stringify(M.merge({ c: 1, s: 2 }, { c: 2, s: 1 })) === '{"c":2,"s":1}' && JSON.stringify(M.merge({ c: 3, s: 1 }, { c: 2, s: 4 })) === '{"c":3,"s":1}' && JSON.stringify(M.merge(undefined, { c: 1, s: 3 })) === '{"c":1,"s":3}'; }));
-  ok('#1088 family save after the 12.5 -> 1.1 wrap: a stale device (chapter 12) does not pull the story back', await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN; O.save.mix = { c: 12, s: 5 }; M.advance(); const w = O.save.mix, st = { c: 12, s: 4 }; return w.c === 1 && w.s === 1 && w.l === 1 && JSON.stringify(M.merge(w, st)) === JSON.stringify(w) && JSON.stringify(M.merge(st, w)) === JSON.stringify(w) && M.idx({ c: 12, s: 5 }) < M.idx(w); }));
-  // #1325 two devices: the family sync (mergeIn of the other device's save, as it comes through JSON) carries save.mix, the further device wins, a stale one never pulls it back
-  ok('#1325 family sync: story mixer progress of the other device arrives; a stale device does not pull it back (also across the 12.5 -> 1.1 lap)', await p.evaluate(() => { const O = window.OREN, keep = O.save.mix, J = x => JSON.parse(JSON.stringify(x)), r = [];
+  ok('#1088 family save after the 12.5 -> 1.1 wrap: a stale device (chapter 12) does not pull the story back', await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, keep = O.save.mix; try { O.save.mix = { c: 12, s: 5 }; M.advance(); const w = O.save.mix, st = { c: 12, s: 4 }; return w.c === 1 && w.s === 1 && w.l === 1 && JSON.stringify(M.merge(w, st)) === JSON.stringify(w) && JSON.stringify(M.merge(st, w)) === JSON.stringify(w) && M.idx({ c: 12, s: 5 }) < M.idx(w); } finally { O.save.mix = keep; } }));
+  // #1325 one page: the family sync (mergeIn of the other device's save, as it comes through JSON) carries save.mix, the further device wins, a stale one never pulls it back
+  ok('#1325 mergeIn (one page, the A/B case is in family-sync.test.js): story mixer progress of the other device arrives; a stale device does not pull it back (also across the 12.5 -> 1.1 lap)', await p.evaluate(() => { const O = window.OREN, keep = O.save.mix, J = x => JSON.parse(JSON.stringify(x)), r = [];
     O.save.mix = { c: 1, s: 2 }; O.mergeIn(J({ mix: { c: 3, s: 4 }, t: 1 })); r.push(JSON.stringify(O.save.mix) === '{"c":3,"s":4}');
     O.mergeIn(J({ mix: { c: 2, s: 5 }, t: 2 })); r.push(JSON.stringify(O.save.mix) === '{"c":3,"s":4}');
     O.save.mix = { c: 12, s: 5 }; O.mergeIn(J({ mix: { c: 1, s: 1, l: 1 } })); r.push(JSON.stringify(O.save.mix) === '{"c":1,"s":1,"l":1}');
@@ -238,7 +238,8 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const W1326 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX, K = M.kind; const wrong = [], seen = { n: 0, free: 0, nomore: 0 }, last5 = []; let order = true;
     for (let c = 1; c <= M.SCRIPT.length; c++) for (const dm of ['math', 'b:read', 'b:eng', 'b:think', 'b:art']) {
       O.save.mix = { c, s: 1 }; T.S().daily = null; T.chooseDay(dm, null, 1); const d = T.dailyEnsure(), played = [];
-      d.t.forEach((id, i) => { const k = M.stepKind(id), p0 = M.pos(); if (p0.c !== c) return;
+      d.t.forEach((id, i) => { if (/^ask:/.test(id)) { d.done[i] = 1; return; }   /* the #685 break (every 3rd day) plays no scene */
+        const k = M.stepKind(id), p0 = M.pos(); if (p0.c !== c) return;
         const left = []; for (let j = p0.s; j <= 5; j++) if (j < 5 || j === p0.s) left.push(K(M.scene({ c, s: j, o: p0.o }).topic));   /* the kinds of the scenes still to play in this chapter (scene 5, the ending, never moves) */
         d.done[i] = 0; F.stepStart(i); const sc = M.scene(), q = M.pos(); seen.n++; if (q.o && q.o[4] !== 5) last5.push(`${c}.${p0.s} ${dm} o=${q.o}`);
         if (!k || !['math', 'read', 'think', 'eng'].includes(k)) seen.free++; else if (!left.includes(k)) seen.nomore++;
