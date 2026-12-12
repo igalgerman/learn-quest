@@ -1051,10 +1051,12 @@ function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=g
 /* --- #2208 Thinking Games World: a new peer of the thinking tower; a hub of game tiles, nothing starts by itself. Chess is the first tile (the existing chess course map). */
 const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null},
   {id:'checkers',name:'דָּמָה',icon:()=>window.CHECKERS?CHECKERS.icon():'<span style="font-size:34px">⚪</span>',run:b=>window.CHECKERS?CHECKERS.run(b):null},
-  {id:'backgammon',name:'שֵׁשׁ-בֵּשׁ',icon:()=>window.BGM&&BGM.piece?BGM.piece():'<span style="font-size:34px">🎲</span>',run:b=>window.BGM&&BGM.runMap?BGM.runMap(b):null}];
+  {id:'backgammon',name:'שֵׁשׁ-בֵּשׁ',icon:()=>window.BGM&&BGM.piece?BGM.piece():'<span style="font-size:34px">🎲</span>',run:b=>window.BGM&&BGM.runMap?BGM.runMap(b):null},
+  /* #3392 the puzzles that already exist: same act, same run, they stay in the thinking tower too (T.ACT is filled by the time a tile is tapped) */
+  ...[['code','code-maze'],['sudoku','think-sudoku'],['maze','think-maze'],['memory','think-mem']].map(([id,act])=>({id,act,name:null,icon:()=>T.ACT[act].icon(),run:b=>T.ACT[act].run(b)}))];
 function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';
   const s=$('#sTal');s.innerHTML='';const grid=h('div','acts gameshub');
-  GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);g.run(()=>gamesHub(back));};grid.appendChild(c);});
+  GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name||T.ACT[g.act].name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);g.run(()=>gamesHub(back));};grid.appendChild(c);});
   s.appendChild(grid);window.__gamesHub={tiles:GAMES.map(g=>g.id)};}
 /* --- memory --- */
 function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8][lv];const pool=shuffle(['apple','ball','fish','sun','heart','car','bird','cake','boat','hat','key','cup','egg','shoe']).slice(0,pairs);
@@ -1615,7 +1617,7 @@ function setTab(box){const st=SET();
 
 /* ===== HOME: one clear place to start · "what do you feel like today?" · today's path · together time · home button ===== */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$,ICON,SPR,pick,shuffle}=O;const {X,ACT,ALLSPR}=T;const sfx=O.sfx,D=O.D;
-function nextLevel(){const off=(T.S().set.offW)||{};for(const w of O.WORLDS){if(off[w.id])continue;for(const lv of w.levels){if(!O.stars(lv.id)&&!O.known(lv.id)&&O.unlocked(lv))return lv;}}return null;}
+function nextLevel(){const off=(T.S().set.offW)||{};for(const w of O.WORLDS){if(off[w.id]||(O.freed&&O.freed(w)))continue;/* #3393 */for(const lv of w.levels){if(!O.stars(lv.id)&&!O.known(lv.id)&&O.unlocked(lv))return lv;}}return null;}
 T.nextLevel=nextLevel;
 const dayNum=()=>{const [y,m,d]=O.today().split('-').map(Number);return Math.floor(Date.UTC(y,m-1,d)/864e5);};
 /* ---------- together time (🤝): the kid leads most of these ---------- */
