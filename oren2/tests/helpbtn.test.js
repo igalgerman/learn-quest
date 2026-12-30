@@ -11,11 +11,185 @@ const MUST = ['read-first', 'read-wp', 'read-sent', 'read-sound', 'read-build', 
 // a test (or a prediction) gives no right/wrong feedback (every pick goes to the next question): no 'after 2 wrong' there
 const NOFEED = ['think-test', 'sci-phys', 'sci-bio', 'sci-chem'];   // a science prediction has no wrong answer (#1743)
 
+async function clueTransitions(b, errs, url = L.URL) {
+  const { walkScreens, walkLine } = require('./walk.js');
+  const usePage = async (viewport, run) => {
+    const ctx = await b.newContext({ viewport, isMobile: true, hasTouch: true });
+    try {
+      await ctx.addInitScript(() => { window.__noFamily = true; window.__fast = true; });
+      const p = await ctx.newPage();
+      p.on('pageerror', e => errs.push(e.message));
+      await p.goto(url);
+      await L.noCoach(p);
+      await p.evaluate(() => {
+        const O = window.OREN;
+        window.TAL.S().set.thTest = 1;
+        O.save.set.skip = 'all';
+        const $ = s => document.querySelector(s);
+        const visible = s => [...document.querySelectorAll(s)].filter(e => e.offsetWidth || e.offsetHeight);
+        const row = () => visible('.helpq')[0];
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        const until = async f => {
+          for (let i = 0; i < 80; i++) {
+            const result = f();
+            if (result) return result;
+            await sleep(10);
+          }
+        };
+        const open = async (id, math) => {
+          O.showMap(); // also closes the previous round and result card
+          if (math) window.__oren4.playLevel(O.ALLLV.find(l => l.id === id));
+          else window.TAL.ACT[id].run(() => {});
+          await sleep(25);
+          for (let i = 0; !row() && i < 8; i++) {
+            const choices = visible('#sTal .bigbtn:not([disabled])');
+            if (choices.length !== 1 || !$('#ov').hidden) break;
+            choices[0].click();
+            await sleep(25);
+          }
+          return row();
+        };
+        const cluePlaces = () => visible('.frb, #bText, .helpbox');
+        const showing = clue => cluePlaces().some(e => e.firstChild === clue);
+        const clue = (w, taps) => {
+          const previous = new Set(cluePlaces().map(e => e.firstChild));
+          // Keep the actual clue timeout even though question transitions use fast mode.
+          window.__fast = false;
+          try {
+            for (let i = 0; i < taps; i++) w.querySelector('.helpbtn').click();
+          } finally { window.__fast = true; }
+          const e = cluePlaces().find(x => x.firstChild && !previous.has(x.firstChild));
+          if (!e) throw Error('help did not display a clue');
+          return e.firstChild;
+        };
+        const gone = (clue, step) => {
+          if (showing(clue)) throw Error(step + ': old clue still visible');
+        };
+        const answer = async (w, math, allowReveal = false) => {
+          await until(() => !O.tapTooSoon());
+          if (!math) {
+            const choice = w.parentElement.querySelector('.chs')?.children[w._help.ans];
+            if (!choice) throw Error('no correct choice');
+            choice.click();
+          } else {
+            const pl = window.__oren4.play;
+            if (pl.choice && !pl.qs[pl.i].hand) pl.choice.row.children[pl.choice.ans].click();
+            else if (!pl.col && pl.boxes.length && pl.boxes.every(b => /^\d+$/.test(b.ans))) {
+              for (const box of pl.boxes) {
+                for (const digit of String(box.ans)) $('#pad .key[data-k="' + digit + '"]').click();
+                $('#pad .key[data-k="go"]').click();
+              }
+            } else if (allowReveal) {
+              for (let i = 0; i < 4; i++) w.querySelector('.helpbtn').click();
+            } else throw Error('no supported answer input');
+          }
+          const next = await until(() => row() !== w && row());
+          if (!next) throw Error('answer did not open the next question');
+          return next;
+        };
+        const skip = async (w, ends) => {
+          await until(() => !O.tapTooSoon());
+          w.querySelector('.skipbtn').click();
+          const next = await until(() => ends ? $('.pdskip') :
+            (row() !== w && row()) || $('#ov:not([hidden]) .stars'));
+          if (!next) throw Error(ends ? 'skip did not exit activity' : 'skip did not open the next question');
+          return next;
+        };
+        const exit = async (w, line, label) => {
+          await skip(w, true);
+          const stale = showing(line);
+          if (!await until(() => !$('.pdskip'))) throw Error('skip screen did not close');
+          if (stale) throw Error(label + ': old clue still visible on skip screen');
+          gone(line, label);
+        };
+        window.__clueTransitions = { open, clue, showing, gone, answer, skip, exit, sleep };
+      });
+      return await run(p);
+    } finally { await ctx.close(); }
+  };
+  const walk = Promise.all([null, 0, 1, 2].map(shard => usePage({ width: 390, height: 844 }, async p => {
+    // Separate pages keep the level walk within the helpbtn suite's budget.
+    const ids = await p.evaluate(shard => shard === null ? Object.keys(window.TAL.ACT) :
+      window.OREN.ALLLV.filter((l, i) => i % 3 === shard).map(l => l.id), shard);
+    let tested = 0;
+    const math = shard !== null;
+    const result = await walkScreens(ids, async () => {}, async id => {
+      const result = await p.evaluate(async ({ id, math }) => {
+        const { open, clue, gone, answer, skip, exit } = window.__clueTransitions;
+        let w = await open(id, math);
+        if (!w?.querySelector('.skipbtn')) return math ? 'missing skip button' : null;
+        const perQuestion = !!w._help.o.skip;
+        const failures = [];
+        for (const taps of [1, 2]) {
+          if (taps === 2) w = await open(id, math);
+          try {
+            if (perQuestion) {
+              w = await answer(w, math, true);
+              const line = clue(w, taps);
+              await skip(w, false);
+              gone(line, 'next question after skip');
+            } else await exit(w, clue(w, taps), 'no per-question skip');
+          } catch (e) { failures.push(taps + ' tap(s), ' + e.message); }
+        }
+        return failures.length ? failures.join('; ') : true;
+      }, { id, math });
+      if (result !== null) tested++;
+      return result === null || result;
+    });
+    if (!tested) result.broken.push(math ? 'no math levels tested' : 'no pack activities with help and skip tested');
+    return result;
+  }))).then(results => walkLine('#6650 clue clears after skip', {
+    total: results.reduce((n, r) => n + r.total, 0),
+    broken: results.flatMap(r => r.broken)
+  }));
+  const phones = [667, 844].map(height => usePage({ width: 390, height }, async p => {
+    const result = await walkScreens(['add-6-1'], async () => {}, () => p.evaluate(async height => {
+      const { open, clue, showing, gone, answer, skip, exit, sleep } = window.__clueTransitions;
+      let w = await open('add-6-1', true);
+      w = await answer(w, true);
+      if (window.__oren4.play.i !== 1) return 'question 2 did not open';
+      const old = clue(w, 1);
+      const oldAt = performance.now();
+      if (height === 667) await sleep(1000);
+      w = await skip(w, false);
+      if (window.__oren4.play.i !== 2) return 'question 3 did not open';
+      gone(old, 'question 3 after skip');
+      const fresh = clue(w, 1);
+      // Cross the old timer's deadline while staying inside the new clue's lifetime.
+      if (height === 667) {
+        await sleep(Math.max(0, 7150 - (performance.now() - oldAt)));
+        if (!showing(fresh))
+          return 'new clue disappeared at the old clue deadline';
+      }
+      w = await answer(w, true);
+      gone(fresh, 'next question after correct answer');
+      const taps = height === 667 ? 1 : 2;
+      w = await open('add-6-1', true);
+      await exit(w, clue(w, taps), 'first skip');
+      w = await answer(await open('add-6-1', true), true);
+      w = await skip(w, false);
+      await exit(w, clue(w, taps), 'second consecutive skip');
+      if (height === 844) {
+        w = await open('read-first', false);
+        const packClue = clue(w, taps);
+        w = await answer(w, false);
+        gone(packClue, 'pack question after correct answer');
+        w = await skip(w, false);
+        await exit(w, clue(w, taps), 'pack second consecutive skip');
+      }
+      return true;
+    }, height));
+    return walkLine('#6650 add-6-1 at 390x' + height, result);
+  }));
+  return Promise.all([walk, ...phones]);
+}
+
 (async () => {
   const res = []; const ok = (c, m) => res.push((c ? 'PASS ' : 'FAIL ') + m);
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
   await ctx.addInitScript(() => { window.__noFamily = true; window.__fast = true; try { localStorage.clear(); } catch (e) {} });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  const transitions = clueTransitions(b, errs).catch(e => ['FAIL #6650 ' + e.message]);
   await p.goto(L.URL); await L.noCoach(p);
   /* #409 the first clue is said by the friend in his bubble (or the math friend's own bubble), the help box stays closed */
   await p.evaluate(() => { window.__clue = () => { const F = window.FRIEND, box = [...document.querySelectorAll('.helpbox')].find(x => !x.hidden && x.offsetParent);
@@ -168,6 +342,33 @@ const NOFEED = ['think-test', 'sci-phys', 'sci-bio', 'sci-chem'];   // a science
   await L.sleep(1200); ok(await pvb.isVisible(), 'the bridge stays after the friend bubble is gone');
   const chips = p.locator('#hint .pvc'); for (let k = 0; k < 3; k++) await chips.nth(k).evaluate(e => e.click()); /* #2268: a real mouse click is intercepted by the random run-mode scene (.scn.run) on phone, so flaky; the handler is what is tested */
   ok(await p.locator('#hint .pvb.done').count() === 1, 'real clicks on hundreds, tens, ones finish the guided attempt');
+  /* #6114 the clue picture of tap 2 (math): every timed part (data-t: jumps, labels, frames, totals, moving blocks) really ends visible, wherever the
+     picture lands: the pet's speech text, the friend's own bubble (a scene level has no pet) and the help box (no friend at all) */
+  const Q = { line: { l: 63, op: '−', r: 27, res: 36 }, ten: { l: 8, op: '+', r: 5, res: 13 }, tensOnes: { l: 23, op: '+', r: 45, res: 68 }, longest: { l: 99, op: '−', r: 89, res: 10 } };
+  const WHERE = { pet: '#sPlay #bText', bubble: '.frc .frb', box: '#sPlay .helpbox' };
+  const clue = (p, q, where) => p.evaluate(async ([q, where, sel]) => { const O = window.OREN, G = window.__oren4, FR = window.FRIEND || window.__fr6114; window.__fr6114 = FR;
+    const want = Object.assign({ k: 'bin', miss: 'res', ans: q.res }, q), lv = O.ALLLV.find(l => l.type !== 'learn' && l.type !== 'boss' && l.gen(0).k === 'bin');
+    window.FRIEND = where === 'box' ? null : FR; if (where === 'box') FR.unmount();
+    G.playLevel(Object.assign({}, lv, { type: 'game', mode: where === 'pet' ? 'classic' : 'mine', n: 1 }), [want]);
+    for (let k = 0; k < 2; k++) await new Promise(r => setTimeout(r, 300));   /* the level's own opening lines (0 and 150 ms timers) come first, as for a kid */
+    const pl = G.play; pl.qs[pl.i] = want; pl.choice = null; window.HELP.stop(); pl.help = false;
+    const b = document.querySelector('#sPlay .helpbtn'); b.click(); b.click();
+    const pic = document.querySelector(sel + ' .hlp-svg'); return { pic: !!pic, timed: pic ? pic.querySelectorAll('[data-t]').length : 0, jumps: pic ? pic.querySelectorAll('path[data-dash]').length : 0, labels: pic ? pic.querySelectorAll('text[data-t]').length : 0 }; }, [q, where, WHERE[where]]);
+  const parts = (p, where) => p.evaluate(sel => { const pic = document.querySelector(sel + ' .hlp-svg'); if (!pic || !pic.getClientRects().length) return { shown: false, left: ['no picture'] };
+    const left = [...pic.querySelectorAll('[data-t]')].filter(e => { const c = getComputedStyle(e), d = e.dataset;
+      return (d.op != null && Math.abs(+c.opacity - +d.op) > .01) || (d.dash && parseFloat(c.strokeDashoffset) !== 0) || (d.to && c.transform === 'none'); }).map(e => e.tagName + '@' + e.dataset.t);
+    return { shown: true, left }; }, WHERE[where]);
+  const ends = async (p, where, ms) => { let r; for (const t0 = Date.now(); Date.now() - t0 < ms;) { r = await parts(p, where); if (!r.left.length) break; await L.sleep(50); } return r; };
+  /* real speed (in __fast the bubble closes in under half a second); one page per place, side by side, so the real waits overlap */
+  const real = async f => { const g = await ctx.newPage(); g.on('pageerror', e => errs.push(e.message)); await g.goto(L.URL); await L.noCoach(g); await g.evaluate(() => { window.__fast = false; }); await f(g); await g.close(); };
+  await Promise.all([...Object.keys(WHERE).map(where => real(async g => {
+    for (const k of ['line', 'ten', 'tensOnes']) { const c = await clue(g, Q[k], where), r = await ends(g, where, 6000);
+      ok(c.pic && c.timed > 0 && (k !== 'line' || (c.jumps === 3 && c.labels === 3)) /* −20, −3, −4 */ && r.shown && !r.left.length, `#6114 ${k} clue in the ${where}: all ${c.timed} timed parts end visible ${r.left.slice(0, 4).join(',')}`); }
+    await g.emulateMedia({ reducedMotion: 'reduce' }); await clue(g, Q.line, where); const r = await parts(g, where);
+    ok(r.shown && !r.left.length, `#6114 reduced motion: the finished picture shows at once in the ${where} ${r.left.slice(0, 4).join(',')}`); })),
+  real(async g => { const c = await clue(g, Q.longest, 'bubble'), r = await ends(g, 'bubble', 9000); await L.sleep(500); const still = (await parts(g, 'bubble')).shown;
+    ok(c.timed > 0 && r.shown && !r.left.length && still, `#6114 the longest clue (99 − 89) is finished, and still seen, before the bubble closes ${r.left.slice(0, 4).join(',')}`); })]);
+  res.push(...await transitions);
   ok(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | '));
   await b.close(); L.finish('helpbtn', res);
 })();
