@@ -1126,6 +1126,7 @@ async function list(req,env){
  let L;try{L=await req.json();if(!Array.isArray(L)||L.length>QMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
  const seen=new Set();L=L.map(qClean).filter(c=>c!=null&&!seen.has(qId(c))&&seen.add(qId(c)));await kvPut(env,'ttsall',JSON.stringify(L));return J({ok:true,n:L.length});}
 /*FAM_PART*/
+/*DEVASK_PART*/
 /*MCP_PART*/
 /*PARENTPUSH_PART*/
 /* #3733 the console left this site (#3730: its own Pages project). The old addresses stay for a while so a bookmark, the home-screen icon or a connector finds the new one:
@@ -1159,11 +1160,13 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
  const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u).catch(e=>J({error:'save',why:String(e&&e.message||e).slice(0,200)},503));/* #6120 a database error: the game tries again */
  if(p==='/api/savehist'||p==='/api/savehist/restore')return famHist(req,env,u).catch(e=>J({error:'hist',why:String(e&&e.message||e).slice(0,200)},503));/* #4474 */
- if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
+ if(p==='/api/pair')return famPair(req,env,u,ctx).catch(()=>J({error:'pair'},503));/* #1614 */
+ if(p==='/api/dev'||p.startsWith('/api/dev/'))return devApi(req,env,u,ctx).catch(()=>J({error:'dev'},503));
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
  return new Response('Not found',{status:404});}};/* #6242 the page, sw.js, manifest, icons and sounds never come here: static files, excluded in _routes.json */
 '''%(json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS)
 js=js.replace('/*FAM_PART*/',(d/'tools'/'fam_part.js').read_text(encoding='utf-8'))
+js=js.replace('/*DEVASK_PART*/',(d/'tools'/'devask_part.js').read_text(encoding='utf-8'))
 # #2397 tools/list = the typed catalog (oren2/parent_actions.json), built in oren2/pa_catalog.py
 import pa_catalog
 MCPT=json.dumps(pa_catalog.mcp_tools(),ensure_ascii=False)

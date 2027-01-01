@@ -5,7 +5,7 @@
    POST /api/pp/<fam>/sub|unsub     {endpoint} (the parent panel's "לקבל התראות" button)
    POST /api/pp/<fam>/ask           {i,x}: the kid's game asks; one push per request
    #5926 an endpoint is stored and called only when it is a browser push service; under the family switch the POSTs take a connected device (famOk).
-   GET  /api/pp/pending?ep=<endpoint> -> {i,x} for the service worker (the push has no body: it asks which request waits) */
+   GET  /api/pp/pending?ep=<endpoint> -> {i,x}, or {dv:{t,x}} on a parent's device when a new device asks to be connected, for the service worker (the push has no body: it asks which request waits) */
 const PP_OLD=2*3600e3,PP_MAX=5;
 /* the push services of Chrome/Edge, Safari and Firefox */
 const PP_HOSTS=/^(fcm\.googleapis\.com|android\.googleapis\.com|([a-z0-9-]+\.)*(push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com))$/;
@@ -25,6 +25,7 @@ async function parentPush(req,env,u){
  const p=u.pathname,get=req.method==='GET';
  if(p==='/api/pp/key'&&get)return J({key:env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY?env.VAPID_PUBLIC_KEY:null});
  if(p==='/api/pp/pending'&&get){const ep=u.searchParams.get('ep')||'';const fh=ep&&await env.SAVES.get('ppep:'+await sha(ep));const r=fh&&await ppReq(env,fh);
+  const dv=await daPending(req,env);if(dv&&!(r&&r.at>dv.at))return J({dv:dv.dv});/* a new device asks to be connected (devask_part.js) */
   return J(r&&Date.now()-r.at<PP_OLD?{i:r.i,x:r.x,t:'\u05e0\u05e2\u05d9\u05dc\u05d4?',a:['\u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05d0 \u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05e0\u05d3\u05e0\u05d3']}:{});}   /* t = the notification title, a = the three action titles (lock / no / nudge): kept here so the service worker has no new text */
  const m=/^\/api\/pp\/([a-f0-9]{32})\/(sub|unsub|ask)$/.exec(p);if(!m||req.method!=='POST')return J({error:'not found'},404);
  if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);if((m[1]!==MCP_FAM&&m[1]!==MCP_TEST_FAM)||!(await famOk(req,env)))return J({error:'device'},401);/* #5772 the family's own page and id only, by the device rule of the family save */

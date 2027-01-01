@@ -148,3 +148,4 @@ bubblewalk-4 220            # #6754 same, fourth sixth
 bubblewalk-5 220            # #6754 same, fifth sixth
 bubblewalk-6 220            # #6754 same, last sixth
 setsync 120                 # #6565 one page per control of every parent tab (~35 pages), a synced change before each tap
+devask 60                   # connecting a new device with the parent's approval: worker + node:sqlite, then the page /pair on two browsers (~25 s)
