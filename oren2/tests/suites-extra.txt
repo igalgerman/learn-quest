@@ -66,3 +66,4 @@ bubblewalk 4
 bubblewalk 5
 bubblewalk 6
 devask
+handsync
