@@ -54,7 +54,7 @@ def regen(n, files):
     for k, t in sorted(secs.items(), key=lambda x: (x[0] in nightly, -x[1], x[0])):
         s = load.index(min(load)); load[s] += max(t, 1); rows.append((k, s + 1, max(t, 1)))
     with open(LIST, "w") as fh:
-        fh.write("# CI shard list (#846): suite shard seconds. Regenerate: python3 tests/shards.py regen 6 times-*/times.tsv (add nightly timing files when available)\n")
+        fh.write(f"# CI shard list (#846): suite shard seconds. Regenerate: python3 tests/shards.py regen {n} times-*/times.tsv (add nightly timing files when available)\n")
         for k, s, t in sorted(rows, key=lambda r: (r[1], -r[2], r[0])): fh.write(f"{k} {s} {t}\n")
     print("loads:", " ".join(str(int(x)) for x in load))
 
