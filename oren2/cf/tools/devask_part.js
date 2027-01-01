@@ -39,8 +39,8 @@ async function daMail(env,origin,kind,lines){if(!env.RESEND_KEY||!env.ALERT_EMAI
  await dbPut(env,'fam_mail_bad',Date.now());/* the parent's page says for a week that a mail was not sent */
  if(kind!=='new')await daQ(env,'UPDATE meta SET v=? WHERE k=?',again,k).run();}/* not sent: tried again in another hour, not with every request */
 
-const daNewMail=(env,origin,kind,cc,how)=>daMail(env,origin,'new',['מכשיר חדש חובר: '+kind+(cc?' ('+cc+')':''),how,'אם זה לא היית אתה, נתק אותו.']);
-const daTryMail=(env,origin)=>daMail(env,origin,'tries',['היו הרבה ניסיונות חיבור שלא הצליחו.','אם זה לא היית אתה, אין צורך לאשר כלום.']);
+const daNewMail=(env,origin,kind,cc,how)=>daMail(env,origin,'new',['מכשיר חדש חובר: '+kind+(cc?' ('+cc+')':''),how,'אם זה לא הייתם אתם, נתקו אותו.']);
+const daTryMail=(env,origin)=>daMail(env,origin,'tries',['היו הרבה ניסיונות חיבור שלא הצליחו.','אם זה לא הייתם אתם, אין צורך לאשר כלום.']);
 /* every request of a connected device; a country this worker already looked up is not asked again for an hour. The first country is only noted. A mail that was not sent
    takes the note back, so a later request tries again */
 const daGeo=new Map();
