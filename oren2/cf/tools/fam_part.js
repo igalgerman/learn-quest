@@ -17,13 +17,13 @@ async function famDev(req,env){if(!env.FAMILY_SIGN||!env.DB)return null;
  const m=/(?:^|;\s*)__Host-fam=v1\.([a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/.exec(req.headers.get('cookie')||'');if(!m)return null;
  if((await sha(await famSig(env,m[1])))!==(await sha(m[2])))return null;
  await famInit(env);const r=await env.DB.prepare('SELECT seen FROM famdev WHERE dev=?').bind(m[1]).first();if(!r)return null;
-  const now=Date.now();if(now-(+r.seen||0)>36e5)try{await env.DB.prepare('UPDATE famdev SET seen=? WHERE dev=?').bind(now,m[1]).run();}catch(e){}return m[1];}
+  const now=Date.now();if(now-(+r.seen||0)>36e5)try{await env.DB.prepare('UPDATE famdev SET seen=? WHERE dev=?').bind(now,m[1]).run();}catch(e){}await daBg(daCtx.get(req),daSeen(req,env,m[1]));return m[1];}
 /* #6257 which devices use the family save (switch off): a game page names itself in x-game-dev (<random id>.<kind>, the server copy: server); a page from before
    that is noted on upload by its paired device ID or, when anonymous, by browser. An anonymous browser note can represent another device, so keep it when a device
    connects. ok=1 = a connected device whose upload is stored (what it held is up;
    the server copy only reads, so its connected read counts). Written only when it changes, else once an hour; a refused note never fails the request. */
 async function famUse(req,env,dev){if(!env.DB)return;try{await famInit(env);const m=/^([a-z0-9]{4,24})(?:\.(phone|tablet|desktop))?$/.exec(req.headers.get('x-game-dev')||''),put=req.method==='PUT';
- if(!put&&(!m||(dev&&m[1]!=='server')))return;
+ if(!put&&!(m&&m[1]==='server'))return;/* a page that is only opened is not a device in use: it is noted when it uploads, which takes a real tap (#6867) */
  const ua=(await sha(req.headers.get('user-agent')||'')).slice(0,12);
  const key=m?m[1]:dev?'paired:'+dev:'ua:'+ua;
  await env.DB.prepare('INSERT INTO famuse(dev,kind,ua,ok,seen) VALUES(?,?,?,?,?) ON CONFLICT(dev) DO UPDATE SET kind=excluded.kind,ok=excluded.ok,seen=excluded.seen WHERE famuse.ok<>excluded.ok OR famuse.seen<excluded.seen-3600000')
@@ -123,18 +123,56 @@ async function famPair(req,env,u){if(req.method!=='POST')return J({error:'method
  await env.DB.prepare('DELETE FROM famtry WHERE rowid=(SELECT rowid FROM famtry WHERE k=? AND at=? LIMIT 1)').bind(who,now).run();
  const dev=famHex(crypto.getRandomValues(new Uint8Array(16)));
  await env.DB.prepare('INSERT INTO famdev(dev,label,paired,seen) VALUES(?,?,?,?)').bind(dev,label,now,now).run();
+ const cc=daCc(req);await daBg(daCtx.get(req),daInit(env).then(()=>daCame(env,dev,cc)).then(()=>daNewMail(env,u.origin,label,cc,'חובר עם קוד.')));
  return new Response('{"ok":true}',{headers:Object.assign({'set-cookie':await famCookie(env,dev)},JH)});}
-/* GET /pair: the parent's page (once per device). Parent-facing Hebrew, no kid screen links here. */
+/* GET /pair: the parent's page, by what this device is: not connected = one button that asks (a number to compare); connected; a parent's device = answers, the list,
+   notifications. The first parent's device (or a new one after a lost phone) asks here in the same way and is approved by the owner script, by its number. Parent-facing Hebrew, no kid screen links here. Everything from the server is written as text, never as HTML. */
 const PAIR=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>חיבור מכשיר</title>
-<style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8;color:#222}main{max-width:420px;margin:auto}h1{font-size:22px}label{display:block;margin:14px 0 4px;font-size:17px}input,select{width:100%;box-sizing:border-box;font-size:20px;padding:10px;border:1px solid #bbb;border-radius:10px;background:#fff}input{letter-spacing:3px;direction:ltr;text-align:center}button{margin-top:18px;width:100%;font-size:20px;border:0;border-radius:12px;background:#3a8fc4;color:#fff;padding:12px;cursor:pointer}#m{min-height:24px;font-size:17px}#bk{font-size:16px;color:#3a8fc4}</style>
-<main><h1>חיבור המכשיר למשחק</h1><p>פעם אחת בכל מכשיר: מקלידים את קוד המשפחה ובוחרים שם למכשיר.</p>
-<form id="f"><label for="c">קוד המשפחה</label><input id="c" inputmode="numeric" autocomplete="off" required>
-<label for="n">שם המכשיר</label><select id="n"><option>טאבלט</option><option>מחשב</option><option>טלפון</option><option>מכשיר אחר</option></select>
-<button>חיבור</button></form><p id="m" role="status"></p><p><a id="bk" href="/">חזרה למשחק</a></p></main>
-<script>document.getElementById('f').onsubmit=async e=>{e.preventDefault();const m=document.getElementById('m');m.textContent='מתחבר...';let r=null;
-try{r=await fetch('/api/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:document.getElementById('c').value,label:document.getElementById('n').value})});}catch(x){}
-if(r&&r.ok){m.textContent='המכשיר מחובר. המשחק נפתח...';setTimeout(()=>{location.href='/';},1200);}
-else m.textContent=!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===403?'הקוד לא נכון.':r.status===429?'יותר מדי ניסיונות. נסו שוב בעוד שעה.':'החיבור עוד לא זמין.';};</script></html>`;
+<style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8;color:#222;font-size:17px}main{max-width:420px;margin:auto}h1{font-size:22px}h2{font-size:19px;margin:24px 0 8px}[hidden]{display:none!important}button{margin-top:12px;width:100%;font-size:20px;border:0;border-radius:12px;background:#2f7fb3;color:#fff;padding:12px;cursor:pointer}button.q{background:#fff;color:#222;border:1px solid #bbb}button:disabled{opacity:.6}.num{font-size:72px;font-weight:700;text-align:center;letter-spacing:4px;margin:8px 0}.box{background:#fff;border-radius:12px;padding:14px;margin:10px 0}.box p{margin:4px 0}.row{display:flex;align-items:center;gap:10px}.row>div{flex:1}.row button{width:auto;margin:0;font-size:16px;padding:10px 14px}.s{color:#555;font-size:15px}#m{min-height:24px}#bk{font-size:16px;color:#22658f}</style>
+<main><h1 id="h">חיבור המכשיר למשחק</h1>
+<section id="new" hidden><p>לוחצים על הכפתור, ומאשרים בטלפון של ההורה.</p><button id="ask">חיבור המכשיר</button></section>
+<section id="wait" hidden><p>המספר של המכשיר הזה:</p><div class="num" id="num"></div><p>בטלפון של ההורה: בודקים שמופיע אותו מספר, ולוחצים "אישור". אם לא הגיעה התראה, פותחים שם את הדף הזה.</p></section>
+<section id="on" hidden><p>המכשיר הזה מחובר.</p></section>
+<section id="par" hidden><div id="asks"></div><button id="push" class="q" hidden>קבלת התראה כשמכשיר מבקש להתחבר</button><h2>המכשירים המחוברים</h2><div id="devs"></div><p class="s" id="mail" hidden></p></section>
+<p id="m" role="status"></p>
+<p><a id="bk" href="/">חזרה למשחק</a></p></main>
+<script>const $=x=>document.getElementById(x),say=t=>{$('m').textContent=t;};let S={},timer=0,turn=0,vk=null;
+const post=async(p,b)=>{try{return await fetch(p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});}catch(e){return null;}};
+const el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e;};
+const land=c=>{try{return new Intl.DisplayNames(['he'],{type:'region'}).of(c);}catch(e){return c;}};
+const when=t=>new Date(t).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'});
+const show=id=>{for(const x of ['new','wait','on','par'])$(x).hidden=x!==id;};
+const again=(f,ms)=>{clearTimeout(timer);timer=setTimeout(f,ms);};
+const done=()=>{say('המכשיר מחובר. המשחק נפתח...');setTimeout(()=>{location.href='/';},1200);};
+const wait=n=>{show('wait');$('num').textContent=n;again(poll,3000);};
+async function poll(){const me=turn,r=await post('/api/dev/poll');if(me!==turn)return;let j=null;try{j=r&&r.ok&&await r.json();}catch(e){}
+if(!j)return again(poll,5000);if(j.st==='new')return wait(j.num);if(j.st==='ok'){await load();if(!S.parent)done();return;}
+show('new');say(j.st==='no'?'הבקשה לא אושרה.':'הזמן עבר. אפשר לבקש שוב.');}
+$('ask').onclick=async()=>{const b=$('ask');b.disabled=true;say('');const r=await post('/api/dev/ask');b.disabled=false;
+if(r&&r.ok){const j=await r.json();return wait(j.num);}
+let j=null;if(r&&r.status===429)try{j=await r.json();}catch(e){}
+if(r&&r.status===409)return load();say(j&&j.error==='refused'?'ההורה לחץ "לא לאשר" כמה פעמים. אפשר לבקש שוב בעוד שעה.':!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===429?'יותר מדי בקשות. נסו שוב מאוחר יותר.':'החיבור עוד לא זמין.');};
+/* the second tap is a new decision: a fast double tap is only the first one */const still=b=>{b.disabled=true;setTimeout(()=>{b.disabled=false;},600);};
+const act=async(b,p,o,bad)=>{b.disabled=true;const r=await post(p,o);say(!r?'אין חיבור לאינטרנט. בודקים ברשימה אם זה נשמר.':r.ok?'':bad);drawn='';await load();};
+let drawn='';function parent(){const k=JSON.stringify([S.asks.map(a=>a.id),S.devs]);$('mail').hidden=!S.mail;$('mail').textContent='אימייל מ-'+when(S.mail)+' לא נשלח.';pushLook();if(k===drawn)return;drawn=k;const A=$('asks'),D=$('devs');A.textContent='';D.textContent='';
+for(const a of S.asks){const x=el('div','','box ask');x.append(el('p',a.kind+' מבקש להתחבר'+(a.cc?' ('+land(a.cc)+')':'')),el('div',a.num,'num'),el('p','לאשר רק אם המספר הזה מופיע עכשיו על המכשיר החדש.'));
+const y=el('button','אישור'),n=el('button','לא לאשר','q');y.onclick=()=>{if(!y.sure){y.sure=1;y.textContent='כן, על המכשיר החדש כתוב '+a.num;still(y);return;}act(y,'/api/dev/answer',{id:a.id,ok:true},'הבקשה כבר לא בתוקף.');};n.onclick=()=>act(n,'/api/dev/answer',{id:a.id,ok:false},'הבקשה כבר לא בתוקף.');x.append(y,n);A.append(x);}
+for(const d of S.devs){const x=el('div','','box row'),t=el('div');t.append(el('p',d.label+(d.me?' (המכשיר הזה)':'')),el('p',(d.parent?'מכשיר של הורה. ':'')+'חובר: '+when(d.paired)+'. נראה לאחרונה: '+when(d.seen),'s'));x.append(t);
+if(!d.me){const b=el('button','ניתוק','q');b.onclick=()=>{if(!b.sure){b.sure=1;b.textContent='לנתק?';still(b);setTimeout(()=>{b.sure=0;b.textContent='ניתוק';},5000);return;}act(b,'/api/dev/off',{dev:d.dev},'הניתוק לא הצליח. נסו שוב.');};x.append(b);}D.append(x);}
+for(const b of A.querySelectorAll('button'))still(b);}/* a list that just moved takes no tap meant for the line before */
+const canPush=()=>!!(navigator.serviceWorker&&window.PushManager&&window.Notification);
+async function pushLook(){let sub=null;if(!vk)try{vk=(await(await fetch('/api/pp/key')).json()).key;}catch(e){}if(canPush())try{const g=await navigator.serviceWorker.getRegistration('/');sub=g&&await g.pushManager.getSubscription();}catch(e){}$('push').hidden=!canPush()||!!(S.push&&sub&&Notification.permission==='granted');}
+$('push').onclick=async()=>{const b=$('push');b.disabled=true;say('');let ok=false;try{const k=vk;/* read before the tap: some browsers allow the question only right after it */
+if(k&&await Notification.requestPermission()==='granted'){await navigator.serviceWorker.register('/sw.js');const g=await navigator.serviceWorker.ready,s=atob(k.replace(/-/g,'+').replace(/_/g,'/'));
+const sub=await g.pushManager.getSubscription()||await g.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(s,c=>c.charCodeAt(0))});const r=await post('/api/dev/sub',{endpoint:sub.endpoint});ok=!!(r&&r.ok);}}catch(e){}
+b.disabled=false;say(ok?'התראות פועלות.':'ההתראות לא הופעלו. בודקים שההתראות מותרות לאתר הזה בהגדרות הדפדפן.');if(ok)load();};
+async function load(){let r=null,j=null;clearTimeout(timer);const me=++turn;try{r=await fetch('/api/dev',{cache:'no-store'});if(r.ok)j=await r.json();}catch(e){r=null;}if(me!==turn)return;if(j)S=j;
+if(!r||!r.ok){if(!S.parent)say(r?'החיבור עוד לא זמין.':'אין חיבור לאינטרנט. נסו שוב.');return again(load,15000);}
+$('h').textContent=S.parent?'המכשירים של המשפחה':'חיבור המכשיר למשחק';
+if(S.parent){show('par');parent();again(load,10000);}else if(S.on)show('on');else if(S.ask)wait(S.ask.num);
+else show('new');}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)($('wait').hidden?load:poll)();});
+load();</script></html>`;
 
 /* #4474 Earlier versions of the family save (save_hist, src famsave: 0010): GET /api/savehist lists them by date (a number and a time only, never content);
    POST /api/savehist/restore {hid} keeps the current save first (a new history entry, so the restore can be undone from the same list), then makes the chosen

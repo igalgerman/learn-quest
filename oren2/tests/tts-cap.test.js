@@ -45,7 +45,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   { const n = (SRC.match(/text:synthesize/g) || []).length; const i = SRC.indexOf('async function synth('), j = SRC.indexOf('text:synthesize');
     ok('one Google synthesize call in the whole worker source, and it is inside synth()', n === 1 && i > 0 && j > i && !SRC.slice(i + 10, j).includes('async function '), 'found ' + n);
     ok('synth() reserves the characters before it calls Google', /ttsAdd\(env/.test(SRC.slice(i, j)), SRC.slice(i, j).slice(0, 200));
-    for (const f2 of ['fam_part.js', 'mcp_part.js', 'parentpush_part.js']) ok('no other file of the worker bundle calls Google TTS: ' + f2, !/text:synthesize/.test(fs.readFileSync(path.join(L.ROOT, 'cf', 'tools', f2), 'utf8'))); }
+    for (const f2 of ['fam_part.js', 'devask_part.js', 'mcp_part.js', 'parentpush_part.js']) ok('no other file of the worker bundle calls Google TTS: ' + f2, !/text:synthesize/.test(fs.readFileSync(path.join(L.ROOT, 'cf', 'tools', f2), 'utf8'))); }
   await countedBy('GET /api/tts (the game)', () => f('/api/tts?t=' + T('מִשְׁפָּט אֶחָד') + '&r=0.9'));
   await countedBy('GET /api/tts, English voice', () => f('/api/tts?t=' + T('hello there') + '&v=en-US-Chirp3-HD-Kore&r=0.85'));
   await countedBy('/api/tts/try (variants, respelling checks)', () => f('/api/tts/try?t=' + T('נִסָּיוֹן') + '&r=0.9'));

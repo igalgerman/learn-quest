@@ -410,7 +410,7 @@ def shipped_file(path):
             "pa_catalog.py", "parent_actions.json", "trials.json", "voice-words.json",
         }
     if directory == "oren2/cf/tools":
-        return name in {"make_worker.py", "deploy.sh", "fam_part.js", "mcp_part.js", "parentpush_part.js"}
+        return name in {"make_worker.py", "deploy.sh", "fam_part.js", "devask_part.js", "mcp_part.js", "parentpush_part.js"}
     if directory == "oren2/cf/public":
         return name in {"sw.js", "icon-192.png", "icon-512.png"}
     if directory == "oren2/cf/public/sfx":

@@ -90,11 +90,13 @@ self.addEventListener('message', e => {
 
 /* A push has no body; the browser requires one visible notification per push. #6122 nothing found (or no network) = a neutral line that opens the game.
    #1727 the parent's "lock request": the worker is asked which request waits for THIS subscription;
-   a request = reason + three actions (lock / no / nudge, titles from the worker), a tap on an action or the notification opens the game at /?lq=<action>&i=<id>. */
+   a request = reason + three actions (lock / no / nudge, titles from the worker), a tap on an action or the notification opens the game at /?lq=<action>&i=<id>.
+   A new device that asks to be connected: title and text from the worker, a tap opens the parent's page /pair (the answer is given there, beside the number). */
 async function onPush() {
   try {
     const sub = await self.registration.pushManager.getSubscription();
     const r = sub && await fetch('/api/pp/pending?ep=' + encodeURIComponent(sub.endpoint)).then(x => x.json());
+    if (r && r.dv) return self.registration.showNotification(r.dv.t, { body: r.dv.x, tag: 'device-request', renotify: true, icon: '/icon-192.png', requireInteraction: true, dir: 'rtl', lang: 'he', data: { pair: 1 } });
     if (r && r.i) return self.registration.showNotification(r.t || '🔒', { body: r.x, tag: 'lock-request', renotify: true, icon: '/icon-192.png', requireInteraction: true, dir: 'rtl', lang: 'he',
       actions: ['lock', 'no', 'nudge'].map((a, k) => ({ action: a, title: (r.a || [])[k] || a })), data: { lq: r.i } });
   } catch (e) { /* offline: the neutral line below */ }
@@ -104,7 +106,7 @@ self.addEventListener('push', e => e.waitUntil(onPush()));
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const d = e.notification.data || {};
-  const url = d.lq ? '/?lq=' + (e.action || 'open') + '&i=' + encodeURIComponent(d.lq) : '/';
+  const url = d.lq ? '/?lq=' + (e.action || 'open') + '&i=' + encodeURIComponent(d.lq) : d.pair ? '/pair' : '/';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => {
     const w = d.lq ? null : ws.find(x => new URL(x.url).pathname === url);
     return w && w.focus ? w.focus() : self.clients.openWindow(url);

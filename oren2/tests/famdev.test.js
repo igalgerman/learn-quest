@@ -193,8 +193,9 @@ function fakeD1() {
     const G = (dev, h = {}) => f('/api/save/' + FAM, { headers: Object.assign({ 'user-agent': 'UA-tab' }, dev ? { 'x-game-dev': dev } : {}, h) }, e), U = (o, dev, h = {}) => put(o, Object.assign({ 'user-agent': 'UA-tab' }, dev ? { 'x-game-dev': dev } : {}, h), FAM, e);
     ok('#6257 the migration starts the watch', +(e.DB.db.prepare("SELECT v FROM meta WHERE k='fam_use_at'").get() || {}).v > 0);
     await U({ v: 4, gems: 1 }, 'kidtab01.tablet'); await G('mumphone.phone'); await G('server'); await G('');
-    ok('#6257 a device that is not connected is noted on a read and on an upload; a bare read with no device id is not (a tool, not the game)', JSON.stringify(rows()) === JSON.stringify({ 'kidtab01': '0:tablet', 'mumphone': '0:phone', server: '0:' }), JSON.stringify(rows()));
-    await G('<script>.tablet'); ok('#6257 a device id of another shape is not stored', Object.keys(rows()).length === 3, JSON.stringify(rows()));
+    ok('#6257 a device that is not connected is noted when it uploads, not when a page is only opened; the server copy, which only reads, is noted on a read', JSON.stringify(rows()) === JSON.stringify({ 'kidtab01': '0:tablet', server: '0:' }), JSON.stringify(rows()));
+    await U({ v: 4, gems: 1 }, 'mumphone.phone');
+    await U({ v: 4, gems: 1 }, '<script>.tablet'); e.DB.db.prepare("DELETE FROM famuse WHERE dev LIKE 'ua:%'").run(); ok('#6257 a device id of another shape is not stored', Object.keys(rows()).length === 3, JSON.stringify(rows()));
     const p2 = await f('/api/pair', { method: 'POST', headers: { origin: SITE, 'cf-connecting-ip': '7.7.7.7' }, body: JSON.stringify({ code: CODE, label: 'טאבלט' }) }, e), K = { cookie: ck(p2) };
     await G('kidtab01.tablet', K);
     ok('#6257 connected but nothing uploaded yet: still waiting (what it holds has not gone up)', rows().kidtab01 === '0:tablet', rows().kidtab01);
@@ -211,9 +212,9 @@ function fakeD1() {
     await U({ v: 4, gems: 44 }, '', K2);
     ok('#6788 two connected legacy pages with the same browser each have their own note',
       Object.keys(rows()).filter(k => k.startsWith('paired:') && rows()[k] === '1:').length === 2 && rows()[ua] === '0:', JSON.stringify(rows()));
-    const bad = await f('/api/save/' + FAM, { headers: { 'x-game-dev': 'newdev01.phone' } }, broken(q => /famuse/.test(q), e));
-    ok('#6257 a refused note never fails the read', bad.status === 200, bad.status);
-    const before = e.DB.db.prepare('SELECT seen FROM famuse WHERE dev=?').get('mumphone').seen; await G('mumphone.phone');
+    const bad = await put({ v: 4, gems: 44 }, { 'x-game-dev': 'newdev01.phone' }, FAM, broken(q => /famuse/.test(q), e));
+    ok('#6257 a refused note never fails the upload', bad.status === 200, bad.status);
+    const before = e.DB.db.prepare('SELECT seen FROM famuse WHERE dev=?').get('mumphone').seen; await U({ v: 4, gems: 44 }, 'mumphone.phone');
     ok('#6257 the note is written at most once an hour', e.DB.db.prepare('SELECT seen FROM famuse WHERE dev=?').get('mumphone').seen === before);
     // held play and the undo
     e.DB.db.prepare("INSERT INTO meta(k,v) VALUES('fam_enforce','1'),('fam_enforce_at','1')").run();
@@ -230,7 +231,7 @@ function fakeD1() {
 
   // ---------- the page and the built files ----------
   const pg = await f('/pair'); const ph = await pg.text();
-  ok('/pair page: parent form, not kept in caches', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && pg.headers.get('cache-control') === 'no-store' && /id="c"/.test(ph) && /\/api\/pair/.test(ph) && !ph.includes(CODE));
+  ok('/pair page: not kept in caches', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && pg.headers.get('cache-control') === 'no-store' && /\/api\/dev\/ask/.test(ph) && !ph.includes(CODE));
   const built = ['index.html', path.join('cf', 'public', 'index.html'), path.join('cf', 'public', 'sw.js')].map(p => fs.readFileSync(path.join(L.ROOT, p), 'utf8')).join('\n');
   ok('no family secret name or value in the built page or service worker', !/FAMILY_(CODE|SIGN|ADMIN_KEY)/.test(built) && !built.includes(env.FAMILY_SIGN));
 
