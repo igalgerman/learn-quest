@@ -95,7 +95,10 @@ const FAM = 'a0'.repeat(16), UA = { win: 'Mozilla/5.0 (Windows NT 10.0; Win64)',
     const asks = async () => (await phone.go('/api/dev')).j.asks;
     const a = browser(env, { ip: '2.0.0.1' }); await a.go('/api/dev/ask', {}); await phone.go('/api/dev/answer', { id: (await asks())[0].id, ok: false });
     ok('refused: told so, not connected', (await a.go('/api/dev/poll', {})).j.st === 'no' && !a.jar['__Host-fam'] && !a.jar['__Host-ask']);
-    ok('after a "no" the same address waits an hour', (await a.go('/api/dev/ask', {})).s === 429);
+    const no = async b => { const s = (await b.go('/api/dev/ask', {})).s; await phone.go('/api/dev/answer', { id: (await asks())[0].id, ok: false }); return s; }, a2 = browser(env, { ip: '2.0.0.1' });
+    ok('one "no" refuses only that request: another device at home, and the same one, get a number', await no(a2) === 200 && (await a.go('/api/dev/ask', {})).s === 200);
+    await phone.go('/api/dev/answer', { id: (await asks())[0].id, ok: false }); const r3 = await a2.go('/api/dev/ask', {}); ok('after three "no" answers that address waits an hour, and is told why; another address does not', r3.s === 429 && r3.j.error === 'refused' && (await browser(env, { ip: '2.0.0.9' }).go('/api/dev/ask', {})).s === 200);
+    back(env, 36e5); ok('an hour later it may ask again', (await a2.go('/api/dev/ask', {})).s === 200); run(env, 'DELETE FROM famask');
     const b = browser(env, { ip: '2.0.0.2' }); await b.go('/api/dev/ask', {}); const id = (await asks())[0].id; back(env, 301e3);
     ok('after five minutes: not shown, no answer taken', !(await asks()).length && (await phone.go('/api/dev/answer', { id, ok: true })).s === 409 && (await b.go('/api/dev/poll', {})).j.st === 'old' && !(await phone.go('/api/pp/pending?ep=x')).j.dv);
     const c = browser(env, { ip: '2.0.0.3' }); await c.go('/api/dev/ask', {}); await phone.go('/api/dev/answer', { id: (await asks())[0].id, ok: true }); back(env, 901e3);

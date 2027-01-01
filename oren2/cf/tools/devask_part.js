@@ -1,6 +1,6 @@
 /* Connecting a new device with the parent's approval. On /pair the new device asks (a tap, never just opening a page) and shows a short number; a parent's device gets a
    push, shows the same number and answers once. An approved device gets the same cookie as one connected with the family code (fam_part.js).
-   A parent's "no" also stops that address from asking for an hour. Only a parent's device (table famadm) answers, sees the list and disconnects. Nothing on the site makes one: the owner's script approves the request of the parent's phone by its
+   A parent's "no" refuses that one request; three within an hour stop that address for an hour (DA_NO), and its page says why. Only a parent's device (table famadm) answers, sees the list and disconnects. Nothing on the site makes one: the owner's script approves the request of the parent's phone by its
    number, as a parent's device. The same script is the way back after a lost phone: the new phone then disconnects the old one.
    GET  /api/dev         -> {on,parent,ask} for every device; for a parent's device also {asks,devs,push,mail}
    POST /api/dev/ask     -> {num,left}: one open request per browser, kept in a cookie page script cannot read
@@ -94,9 +94,9 @@ async function devApi(req,env,u,ctx){const p=u.pathname,now=Date.now();
   const num=await daQ(env,`INSERT INTO famask(id,k,num,kind,cc,who,at,st,dev) SELECT ?1,?2,n.num,?3,?4,?5,?6,'new',?7 FROM
    (WITH RECURSIVE c(num) AS (SELECT 10 UNION ALL SELECT num+1 FROM c WHERE num<99) SELECT num FROM c WHERE num NOT IN (SELECT num FROM famask WHERE at>?8) ORDER BY random() LIMIT 1) n
    WHERE (SELECT count(*) FROM famask WHERE who=?5 AND at>?9)<?10 AND (SELECT count(*) FROM famask WHERE who=?5 AND st='new' AND at>?8)<?11
-   AND NOT EXISTS(SELECT 1 FROM famask WHERE who=?5 AND st='no' AND at>?9) AND (SELECT count(*) FROM famask WHERE st='new' AND at>?8)<?12 AND (SELECT count(*) FROM famask WHERE at>?9)<?13 RETURNING num`,
-   id,await sha(k),kind,daCc(req),who,now,daHex(16),now-DA_OPEN,now-36e5,M.who,M.whoOpen,M.open,M.all).first();
-  if(!num){const c=await daQ(env,'SELECT count(*) AS n,sum(who=?) AS w FROM famask WHERE at>?',who,now-36e5).first();if(+c.n>=M.all||+c.w>=M.who)await daBg(ctx,daTryMail(env,u.origin));return J({error:'later'},429);}
+   AND (SELECT count(*) FROM famask WHERE who=?5 AND st='no' AND at>?9)<?14 AND (SELECT count(*) FROM famask WHERE st='new' AND at>?8)<?12 AND (SELECT count(*) FROM famask WHERE at>?9)<?13 RETURNING num`,
+   id,await sha(k),kind,daCc(req),who,now,daHex(16),now-DA_OPEN,now-36e5,M.who,M.whoOpen,M.open,M.all,DA_NO).first();
+  if(!num){const c=await daQ(env,"SELECT count(*) AS n,sum(who=?1) AS w,sum(who=?1 AND st='no') AS r FROM famask WHERE at>?2",who,now-36e5).first();if(+c.n>=M.all||+c.w>=M.who)await daBg(ctx,daTryMail(env,u.origin));return J({error:+c.r>=DA_NO?'refused':'later'},429);}
   await daBg(ctx,daPush(env,u.origin,id));
   return new Response(JSON.stringify({num:num.num,left:DA_OPEN/1000}),{headers:daHd(daCookie(id+'.'+k,DA_CLAIM/1000))});}
  if(p==='/api/dev/poll'){const on=!!(await famDev(req,env)),r=on?null:await daMine(req,env),end=st=>new Response(JSON.stringify({st}),{headers:daHd(daCookie('',0))});

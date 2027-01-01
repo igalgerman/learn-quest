@@ -150,7 +150,8 @@ if(!j)return again(poll,5000);if(j.st==='new')return wait(j.num);if(j.st==='ok')
 show('new');say(j.st==='no'?'הבקשה לא אושרה.':'הזמן עבר. אפשר לבקש שוב.');}
 $('ask').onclick=async()=>{const b=$('ask');b.disabled=true;say('');const r=await post('/api/dev/ask');b.disabled=false;
 if(r&&r.ok){const j=await r.json();return wait(j.num);}
-if(r&&r.status===409)return load();say(!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===429?'יותר מדי בקשות. נסו שוב מאוחר יותר.':'החיבור עוד לא זמין.');};
+let j=null;if(r&&r.status===429)try{j=await r.json();}catch(e){}
+if(r&&r.status===409)return load();say(j&&j.error==='refused'?'ההורה לחץ "לא לאשר" כמה פעמים. אפשר לבקש שוב בעוד שעה.':!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===429?'יותר מדי בקשות. נסו שוב מאוחר יותר.':'החיבור עוד לא זמין.');};
 /* the second tap is a new decision: a fast double tap is only the first one */const still=b=>{b.disabled=true;setTimeout(()=>{b.disabled=false;},600);};
 const act=async(b,p,o,bad)=>{b.disabled=true;const r=await post(p,o);say(!r?'אין חיבור לאינטרנט. בודקים ברשימה אם זה נשמר.':r.ok?'':bad);drawn='';await load();};
 let drawn='';function parent(){const k=JSON.stringify([S.asks.map(a=>a.id),S.devs]);$('mail').hidden=!S.mail;$('mail').textContent='אימייל מ-'+when(S.mail)+' לא נשלח.';pushLook();if(k===drawn)return;drawn=k;const A=$('asks'),D=$('devs');A.textContent='';D.textContent='';
