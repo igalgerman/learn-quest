@@ -9,7 +9,7 @@ runs:
       shell: bash
       working-directory: oren2
       run: |
-        if [ -n "${SHARD:-}" ] && LIST_ONLY=1 SUITES_SHARD="$SHARD/6" bash tests/run.sh | grep -x voicelevel >/dev/null; then
+        if [ -n "${SHARD:-}" ] && LIST_ONLY=1 SUITES_SHARD="$SHARD/7" bash tests/run.sh | grep -x voicelevel >/dev/null; then
           echo "webkit=1" >> "$GITHUB_OUTPUT"
           echo "key=pw-webkit-${ImageOS:-linux}" >> "$GITHUB_OUTPUT"
         fi
