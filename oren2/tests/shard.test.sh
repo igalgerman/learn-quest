@@ -6,8 +6,14 @@ all=$(NIGHTLY=1 LIST_ONLY=1 tests/run.sh | sort)      # #2453: the full list (th
 regen_dir=$(mktemp -d) || exit 1
 printf 'suite\tseconds\nhelp-desktop\t75\nhealth-desktop\t91\n' >"$regen_dir/pr.tsv"
 printf 'suite\tseconds\nhelp-phone\t55\n' >"$regen_dir/nightly.tsv"
-SHARDS_FILE="$regen_dir/shards.txt" python3 tests/shards.py regen 6 "$regen_dir/pr.tsv" || exit 1
-SHARDS_FILE="$regen_dir/measured.txt" python3 tests/shards.py regen 6 "$regen_dir/pr.tsv" "$regen_dir/nightly.tsv" || exit 1
+SHARDS_FILE="$regen_dir/shards.txt" python3 tests/shards.py regen 7 "$regen_dir/pr.tsv" || exit 1
+SHARDS_FILE="$regen_dir/measured.txt" python3 tests/shards.py regen 7 "$regen_dir/pr.tsv" "$regen_dir/nightly.tsv" || exit 1
+# #6862: the header names the count regen was given; shards.txt is split for the 7 shards CI runs
+head -1 "$regen_dir/shards.txt" | grep -qF 'shards.py regen 7 ' || { echo "FAIL: the regen header does not name 7 shards"; exit 1; }
+for i in 1 2 3 4 5 6 7; do
+  awk -v i="$i" '!/^#/ && $2 == i {found=1} END {exit !found}' tests/shards.txt || { echo "FAIL: tests/shards.txt gives shard $i/7 no suite"; exit 1; }
+done
+awk '!/^#/ && ($2 < 1 || $2 > 7) {exit 1}' tests/shards.txt || { echo "FAIL: tests/shards.txt names a shard outside 1..7"; exit 1; }
 awk '$1 == "help-phone" && $3 == 55 {found=1} END {exit !found}' "$regen_dir/measured.txt" ||
   { echo "FAIL: a measured nightly time must replace the estimate"; exit 1; }
 for k in "help phone" "explore2 phone" "gaps phone" "english2 phone" "health phone" "music2 phone" "chess phone" \
@@ -27,17 +33,17 @@ done
 awk '$1 == "help-phone" {help=$2} $1 == "health-phone" {health=$2} END {exit help == health}' tests/shards.txt ||
   { echo "FAIL: help-phone and health-phone share a shard"; exit 1; }
 [ -n "$all" ] || { echo "FAIL: no suites listed"; exit 1; }
-for n in 1 4 6; do
+for n in 1 4 7; do
   got=$(for i in $(seq 1 $n); do NIGHTLY=1 LIST_ONLY=1 SUITES_SHARD=$i/$n tests/run.sh; done | sort)
   [ "$got" = "$all" ] || { echo "FAIL: shards 1..$n do not add up to the full list"; exit 1; }
   [ "$(echo "$got" | uniq -d)" = "" ] || { echo "FAIL: a suite is in two shards ($n)"; exit 1; }
 done
 [ -n "$(NIGHTLY=1 LIST_ONLY=1 SUITES_SHARD=4/4 tests/run.sh)" ] || { echo "FAIL: shard 4/4 empty"; exit 1; }
 if LIST_ONLY=1 SUITES_SHARD=5/4 tests/run.sh >/dev/null 2>&1; then echo "FAIL: bad shard accepted"; exit 1; fi
-# #846: the split comes from tests/shards.txt: all 6 shards non-empty, and a suite missing from the list still runs, in exactly one shard
-for i in 1 2 3 4 5 6; do [ -n "$(NIGHTLY=1 LIST_ONLY=1 SUITES_SHARD=$i/6 tests/run.sh)" ] || { echo "FAIL: shard $i/6 is empty"; exit 1; }; done
+# #846: the split comes from tests/shards.txt: all 7 shards non-empty, and a suite missing from the list still runs, in exactly one shard
+for i in 1 2 3 4 5 6 7; do [ -n "$(NIGHTLY=1 LIST_ONLY=1 SUITES_SHARD=$i/7 tests/run.sh)" ] || { echo "FAIL: shard $i/7 is empty"; exit 1; }; done
 new=$(printf '%s\n' "$all" "brand-new-suite")
-got=$(for i in 1 2 3 4 5 6; do NIGHTLY=1 SUITES_LIST="$new" LIST_ONLY=1 SUITES_SHARD=$i/6 tests/run.sh; done | sort)
+got=$(for i in 1 2 3 4 5 6 7; do NIGHTLY=1 SUITES_LIST="$new" LIST_ONLY=1 SUITES_SHARD=$i/7 tests/run.sh; done | sort)
 [ "$got" = "$(echo "$new" | sort)" ] || { echo "FAIL: a suite missing from shards.txt is lost or doubled"; exit 1; }
 [ "$(echo "$got" | grep -c '^brand-new-suite$')" = 1 ] || { echo "FAIL: new suite not in exactly one shard"; exit 1; }
 # shards.txt must name only real suites (a stale line would hide a rename) and regen must produce a valid list

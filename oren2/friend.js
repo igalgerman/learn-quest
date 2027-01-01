@@ -285,7 +285,8 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
         hm.style.marginTop=lift?-lift+'px':'';if(row)row.style.zoom=up>lift&&high?Math.max(.35,1-(up-lift)/high):'';};
       const keep=()=>{const d=Math.ceil(Math.max(fits?under():0,...small.map(x=>low(x)+2)));if(d>0)move(d);};
       if(fits||small.length){keep();const ro=new ResizeObserver(keep);ro.observe(hm);/* home can still grow: the greeting's read button comes late */
-        el._undo=left=>{ro.disconnect();if(up){const a=go||small[0],y=a.getBoundingClientRect().top;up=0;hm.style.marginTop='';if(row)row.style.zoom='';if(!left)sc.scrollTop+=(a.getBoundingClientRect().top-y)/__uz;}};}}
+        el._undo=left=>{ro.disconnect();if(up){const a=go||small[0],y=a.getBoundingClientRect().top,rest=!sc.scrollTop;/* #6874 home at the very top stays there: holding the button in place would push the greeting above the screen */
+          up=0;hm.style.marginTop='';if(row)row.style.zoom='';if(!left&&!rest)sc.scrollTop+=(a.getBoundingClientRect().top-y)/__uz;}};}}
     else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',()=>likeOff(1));O.on('dlBegin',()=>likeOff(1));/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
