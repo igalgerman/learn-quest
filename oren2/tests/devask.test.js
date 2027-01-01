@@ -120,6 +120,8 @@ const FAM = 'a0'.repeat(16), UA = { win: 'Mozilla/5.0 (Windows NT 10.0; Win64)',
     const e3 = fresh({ RESEND_KEY: undefined }), n = sent.mail.length, p3 = browser(e3); ok('no mail key: connecting works, nothing is sent', (await join(e3, p3, true)).s === 200 && sent.mail.length === n && (await p3.go('/api/dev')).j.mail === 0);
     { const e4 = fresh(), p4 = browser(e4, { ua: UA.tel }); await join(e4, p4, true); const ex = e4.DB.prepare; e4.DB.prepare = s => { if (/famadm|famask|famgeo/.test(s)) throw new Error('down'); return ex(s); };
       ok('the new tables fail: the save and the lock request still answer', (await p4.go('/api/save/' + FAM)).s !== 503 && (await p4.go('/api/pp/pending?ep=x')).s === 200); };
+    { const e5 = fresh({ FAMILY_CODE: '123456789012' }), at = sent.mail.length, k = browser(e5); await k.go('/api/pair', { code: '123456789012', label: 'sofa' }); ok('connected with the code: one mail too, no second one for the same country', /sofa/.test(sent.mail.at(-1).text) && (await k.go('/api/save/' + FAM)).s !== 401 && sent.mail.length === at + 1);
+      await join(e5, browser(e5), true); ok('the mail says when it is a parent device', /מכשיר של הורה: הוא מאשר/.test(sent.mail.at(-1).text)); }
     ok('no signing secret: not available, no crash', (await browser(fresh({ FAMILY_SIGN: undefined })).go('/api/dev')).s === 503);
     ok('no secret of the mail in what is served', !/mail-key|parent@example/.test(await (await p3.go('/pair')).r.text())); }
 
@@ -142,9 +144,9 @@ const FAM = 'a0'.repeat(16), UA = { win: 'Mozilla/5.0 (Windows NT 10.0; Win64)',
     await pc.click('#ask'); await see(pc, '#wait'); const num = await pc.textContent('#num'); await pic(pc, 'wait');
     await pc.reload(); ok('page: a reload keeps the same number', await see(pc, '#wait') && (await pc.textContent('#num')) === num && /^\d\d$/.test(num));
     await ph.reload(); await see(ph, '.ask'); ok('page: the phone shows the same number and the kind of device', (await ph.textContent('.ask .num')) === num && /מחשב Windows/.test(await ph.textContent('.ask')) && !(await wide(ph))); await pic(ph, 'parent');
-    await ph.locator('.ask button', { hasText: /^אישור$/ }).click(); ok('page: approving asks once more, with the number', (await ph.locator('.ask button').first().textContent()).endsWith(num) && q(env, "SELECT count(*) n FROM famask WHERE st='new'").n === 1); await pic(ph, 'sure'); await ph.locator('.ask button').first().click(); await pc.waitForURL(U + '/', { timeout: 12000 }).catch(() => {}); ok('page: approved, the new device opens the game', pc.url() === U + '/');
+    await ph.locator('.ask button', { hasText: /^אישור$/ }).dblclick(); ok('page: approving asks once more, with the number', (await ph.locator('.ask button').first().textContent()).endsWith(num) && q(env, "SELECT count(*) n FROM famask WHERE st='new'").n === 1); await pic(ph, 'sure'); await ph.locator('.ask button').first().click(); /* waits until the button is on again */ await pc.waitForURL(U + '/', { timeout: 12000 }).catch(() => {}); ok('page: approved, the new device opens the game', pc.url() === U + '/');
     await pc.goto(U + '/pair'); ok('page: a connected device sees only that it is connected', await see(pc, '#on') && !(await pc.locator('#par').isVisible()) && !(await pc.locator('#ask').isVisible())); await pic(pc, 'on');
-    await ph.reload(); await see(ph, '#devs button'); await ph.click('#devs button'); ok('page: disconnect asks once more', /לנתק/.test(await ph.textContent('#devs button')) && q(env, 'SELECT count(*) n FROM famdev').n === 2);
+    await ph.reload(); await see(ph, '#devs button'); await ph.dblclick('#devs button'); ok('page: disconnect asks once more', /לנתק/.test(await ph.textContent('#devs button')) && q(env, 'SELECT count(*) n FROM famdev').n === 2);
     await ph.click('#devs button'); await L.sleep(500); ok('page: disconnected', q(env, 'SELECT count(*) n FROM famdev').n === 1 && (await ph.locator('#devs .box').count()) === 1);
     // the service worker: its question carries the cookie of the parent device
     await pc.reload(); await pc.click('#ask'); await see(pc, '#wait');

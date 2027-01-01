@@ -123,6 +123,7 @@ async function famPair(req,env,u){if(req.method!=='POST')return J({error:'method
  await env.DB.prepare('DELETE FROM famtry WHERE rowid=(SELECT rowid FROM famtry WHERE k=? AND at=? LIMIT 1)').bind(who,now).run();
  const dev=famHex(crypto.getRandomValues(new Uint8Array(16)));
  await env.DB.prepare('INSERT INTO famdev(dev,label,paired,seen) VALUES(?,?,?,?)').bind(dev,label,now,now).run();
+ const cc=daCc(req);await daBg(daCtx.get(req),daInit(env).then(()=>daCame(env,dev,cc)).then(()=>daNewMail(env,u.origin,label,cc,'חובר עם קוד.')));
  return new Response('{"ok":true}',{headers:Object.assign({'set-cookie':await famCookie(env,dev)},JH)});}
 /* GET /pair: the parent's page, by what this device is: not connected = one button that asks (a number to compare); connected; a parent's device = answers, the list,
    notifications. The first parent's device (or a new one after a lost phone) asks here in the same way and is approved by the owner script, by its number. Parent-facing Hebrew, no kid screen links here. Everything from the server is written as text, never as HTML. */
@@ -150,13 +151,14 @@ show('new');say(j.st==='no'?'הבקשה לא אושרה.':'הזמן עבר. אפ
 $('ask').onclick=async()=>{const b=$('ask');b.disabled=true;say('');const r=await post('/api/dev/ask');b.disabled=false;
 if(r&&r.ok){const j=await r.json();return wait(j.num);}
 if(r&&r.status===409)return load();say(!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===429?'יותר מדי בקשות. נסו שוב מאוחר יותר.':'החיבור עוד לא זמין.');};
+/* the second tap is a new decision: a fast double tap is only the first one */const still=b=>{b.disabled=true;setTimeout(()=>{b.disabled=false;},600);};
 const act=async(b,p,o,bad)=>{b.disabled=true;const r=await post(p,o);say(!r?'אין חיבור לאינטרנט. בודקים ברשימה אם זה נשמר.':r.ok?'':bad);drawn='';await load();};
 let drawn='';function parent(){const k=JSON.stringify([S.asks.map(a=>a.id),S.devs]);$('mail').hidden=!S.mail;$('mail').textContent='אימייל מ-'+when(S.mail)+' לא נשלח.';pushLook();if(k===drawn)return;drawn=k;const A=$('asks'),D=$('devs');A.textContent='';D.textContent='';
 for(const a of S.asks){const x=el('div','','box ask');x.append(el('p',a.kind+' מבקש להתחבר'+(a.cc?' ('+land(a.cc)+')':'')),el('div',a.num,'num'),el('p','לאשר רק אם המספר הזה מופיע עכשיו על המכשיר החדש.'));
-const y=el('button','אישור'),n=el('button','לא לאשר','q');y.onclick=()=>{if(!y.sure){y.sure=1;y.textContent='כן, על המכשיר החדש כתוב '+a.num;return;}act(y,'/api/dev/answer',{id:a.id,ok:true},'הבקשה כבר לא בתוקף.');};n.onclick=()=>act(n,'/api/dev/answer',{id:a.id,ok:false},'הבקשה כבר לא בתוקף.');x.append(y,n);A.append(x);}
+const y=el('button','אישור'),n=el('button','לא לאשר','q');y.onclick=()=>{if(!y.sure){y.sure=1;y.textContent='כן, על המכשיר החדש כתוב '+a.num;still(y);return;}act(y,'/api/dev/answer',{id:a.id,ok:true},'הבקשה כבר לא בתוקף.');};n.onclick=()=>act(n,'/api/dev/answer',{id:a.id,ok:false},'הבקשה כבר לא בתוקף.');x.append(y,n);A.append(x);}
 for(const d of S.devs){const x=el('div','','box row'),t=el('div');t.append(el('p',d.label+(d.me?' (המכשיר הזה)':'')),el('p',(d.parent?'מכשיר של הורה. ':'')+'חובר: '+when(d.paired)+'. נראה לאחרונה: '+when(d.seen),'s'));x.append(t);
-if(!d.me){const b=el('button','ניתוק','q');b.onclick=()=>{if(!b.sure){b.sure=1;b.textContent='לנתק?';setTimeout(()=>{b.sure=0;b.textContent='ניתוק';},5000);return;}act(b,'/api/dev/off',{dev:d.dev},'הניתוק לא הצליח. נסו שוב.');};x.append(b);}D.append(x);}
-for(const b of A.querySelectorAll('button')){b.disabled=true;setTimeout(()=>{b.disabled=false;},600);}}/* a list that just moved takes no tap meant for the line before */
+if(!d.me){const b=el('button','ניתוק','q');b.onclick=()=>{if(!b.sure){b.sure=1;b.textContent='לנתק?';still(b);setTimeout(()=>{b.sure=0;b.textContent='ניתוק';},5000);return;}act(b,'/api/dev/off',{dev:d.dev},'הניתוק לא הצליח. נסו שוב.');};x.append(b);}D.append(x);}
+for(const b of A.querySelectorAll('button'))still(b);}/* a list that just moved takes no tap meant for the line before */
 const canPush=()=>!!(navigator.serviceWorker&&window.PushManager&&window.Notification);
 async function pushLook(){let sub=null;if(!vk)try{vk=(await(await fetch('/api/pp/key')).json()).key;}catch(e){}if(canPush())try{const g=await navigator.serviceWorker.getRegistration('/');sub=g&&await g.pushManager.getSubscription();}catch(e){}$('push').hidden=!canPush()||!!(S.push&&sub&&Notification.permission==='granted');}
 $('push').onclick=async()=>{const b=$('push');b.disabled=true;say('');let ok=false;try{const k=vk;/* read before the tap: some browsers allow the question only right after it */

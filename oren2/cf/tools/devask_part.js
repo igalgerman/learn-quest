@@ -69,7 +69,7 @@ const daCookie=(v,age)=>'__Host-ask='+v+'; Max-Age='+age+'; Path=/; Secure; Http
 const daHd=(...c)=>{const h=new Headers(JH);for(const x of c)h.append('set-cookie',x);return h;};
 /* the approved device goes into the list at once, so it can be disconnected also before it picked up its answer; off (a disconnect) is never undone by it */
 async function daMake(env,origin,id,ctx){const r=await daQ(env,"INSERT OR IGNORE INTO famdev(dev,label,paired,seen) SELECT dev,kind,?2,?2 FROM famask WHERE id=?1 AND st='ok' RETURNING dev,label",id,Date.now()).first();if(!r)return;
- const a=await daQ(env,'SELECT cc FROM famask WHERE id=?',id).first().catch(()=>null),cc=a&&a.cc||'';await daBg(ctx,daCame(env,r.dev,cc).then(()=>daNewMail(env,origin,r.label,cc,'אושר במכשיר של הורה.')));}
+ const a=await daQ(env,'SELECT cc,(SELECT 1 FROM famadm WHERE dev=famask.dev) AS par FROM famask WHERE id=?',id).first().catch(()=>null),cc=a&&a.cc||'';await daBg(ctx,daCame(env,r.dev,cc).then(()=>daNewMail(env,origin,r.label,cc,a&&a.par?'זה מכשיר של הורה: הוא מאשר מכשירים ומנתק אותם.':'אושר במכשיר של הורה.')));}
 /* this browser's own request */
 async function daMine(req,env){const a=daAskOf(req);if(!a)return null;return daQ(env,'SELECT id,num,kind,cc,at,st,dev FROM famask WHERE id=? AND k=? AND at>?',a.id,await sha(a.k),Date.now()-DA_CLAIM).first();}
 const daLeft=r=>Math.max(0,Math.ceil((r.at+DA_OPEN-Date.now())/1000));
