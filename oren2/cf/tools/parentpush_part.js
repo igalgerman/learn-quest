@@ -21,11 +21,14 @@ async function ppVapid(env,endpoint,origin){
  return 'vapid t='+head+'.'+ppB64e(sig)+', k='+env.VAPID_PUBLIC_KEY;}
 const ppGet=async(env,k)=>{try{return JSON.parse(await env.SAVES.get(k))||null;}catch(e){return null;}};
 const ppReq=async(env,fh)=>{try{return JSON.parse(await kvGet(env,'ppreq:'+fh))||null;}catch(e){return null;}};
+/* the addresses of a disconnected device leave the family's list */
+async function ppDrop(env,dev,ep){const key='pp:'+await sha(MCP_FAM),o=await ppGet(env,key),is=s=>s.dev===dev||s.endpoint===ep;if(!o||!o.subs||!o.subs.some(is))return;
+ await env.SAVES.put(key,JSON.stringify({subs:o.subs.filter(s=>!is(s))}));for(const s of o.subs.filter(is))await env.SAVES.delete('ppep:'+await sha(s.endpoint));}
 async function parentPush(req,env,u){
  const p=u.pathname,get=req.method==='GET';
  if(p==='/api/pp/key'&&get)return J({key:env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY?env.VAPID_PUBLIC_KEY:null});
  if(p==='/api/pp/pending'&&get){const ep=u.searchParams.get('ep')||'';const fh=ep&&await env.SAVES.get('ppep:'+await sha(ep));const r=fh&&await ppReq(env,fh);
-  const dv=await daPending(req,env);if(dv&&!(r&&r.at>dv.at))return J({dv:dv.dv});/* a new device asks to be connected (devask_part.js) */
+  const dv=await daPending(req,env).catch(()=>null);if(dv&&!(r&&r.at>dv.at))return J({dv:dv.dv});/* a new device asks to be connected (devask_part.js) */
   return J(r&&Date.now()-r.at<PP_OLD?{i:r.i,x:r.x,t:'\u05e0\u05e2\u05d9\u05dc\u05d4?',a:['\u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05d0 \u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05e0\u05d3\u05e0\u05d3']}:{});}   /* t = the notification title, a = the three action titles (lock / no / nudge): kept here so the service worker has no new text */
  const m=/^\/api\/pp\/([a-f0-9]{32})\/(sub|unsub|ask)$/.exec(p);if(!m||req.method!=='POST')return J({error:'not found'},404);
  if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);if((m[1]!==MCP_FAM&&m[1]!==MCP_TEST_FAM)||!(await famOk(req,env)))return J({error:'device'},401);/* #5772 the family's own page and id only, by the device rule of the family save */
@@ -33,7 +36,7 @@ async function parentPush(req,env,u){
  const fh=await sha(m[1]),key='pp:'+fh,o=(await ppGet(env,key))||{subs:[]};
  if(m[2]==='sub'||m[2]==='unsub'){const ep=String(b.endpoint||'');if(!/^https:\/\/.{8,500}$/.test(ep)||(m[2]==='sub'&&!ppEp(ep)))return J({error:'bad endpoint'},400);
   o.subs=o.subs.filter(s=>s.endpoint!==ep);
-  if(m[2]==='sub'){o.subs.push({endpoint:ep});o.subs=o.subs.slice(-PP_MAX);await env.SAVES.put('ppep:'+await sha(ep),fh);}else await env.SAVES.delete('ppep:'+await sha(ep));
+  if(m[2]==='sub'){const dev=await famDev(req,env).catch(()=>null);o.subs.push(dev?{endpoint:ep,dev}:{endpoint:ep});o.subs=o.subs.slice(-PP_MAX);await env.SAVES.put('ppep:'+await sha(ep),fh);}else await env.SAVES.delete('ppep:'+await sha(ep));
   await env.SAVES.put(key,JSON.stringify(o));return J({ok:true,n:o.subs.length});}
  const i=String(b.i||'').slice(0,40),x=String(b.x||'').slice(0,80);if(!i||!x)return J({error:'bad request'},400);
  const was=await ppReq(env,fh);if(was&&was.i===i)return J({ok:true,sent:0,dup:1});

@@ -1145,7 +1145,7 @@ async function oldConsole(req,env,u,ctx){const k=ocKind(u.pathname),base=ocBase(
  return J({error:'moved',use:base+u.pathname,hint:'the console has its own address now: use the address in use'},410);}
 /*CONSOLE_PART*/
 /*GHHOOK_PART*/
-export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
+export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;if(ctx)daCtx.set(req,ctx);
  {const dg=await dotGate(req,u,env);if(dg)return dg;}/* #2091 the dot's read-only key: refused on everything but the read routes */
  if(ctx&&ctx.waitUntil&&p.startsWith('/api/save/'))ctx.waitUntil(qRun(env).catch(()=>{}));
  if(p==='/api/dot/act')return dotAct(req,env).catch(e=>J({error:'dot'},503));/* #2807 */

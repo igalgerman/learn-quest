@@ -17,7 +17,7 @@ async function famDev(req,env){if(!env.FAMILY_SIGN||!env.DB)return null;
  const m=/(?:^|;\s*)__Host-fam=v1\.([a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/.exec(req.headers.get('cookie')||'');if(!m)return null;
  if((await sha(await famSig(env,m[1])))!==(await sha(m[2])))return null;
  await famInit(env);const r=await env.DB.prepare('SELECT seen FROM famdev WHERE dev=?').bind(m[1]).first();if(!r)return null;
-  const now=Date.now();if(now-(+r.seen||0)>36e5)try{await env.DB.prepare('UPDATE famdev SET seen=? WHERE dev=?').bind(now,m[1]).run();await daSeen(req,env,m[1]);}catch(e){}return m[1];}
+  const now=Date.now();if(now-(+r.seen||0)>36e5)try{await env.DB.prepare('UPDATE famdev SET seen=? WHERE dev=?').bind(now,m[1]).run();}catch(e){}await daBg(daCtx.get(req),daSeen(req,env,m[1]));return m[1];}
 /* #6257 which devices use the family save (switch off): a game page names itself in x-game-dev (<random id>.<kind>, the server copy: server); a page from before
    that is noted on upload by its paired device ID or, when anonymous, by browser. An anonymous browser note can represent another device, so keep it when a device
    connects. ok=1 = a connected device whose upload is stored (what it held is up;
@@ -111,7 +111,7 @@ async function famPair(req,env,u,ctx){if(req.method!=='POST')return J({error:'me
  if(!env.DB||!env.FAMILY_CODE||!env.FAMILY_SIGN)return J({error:'not ready'},503);
  let o=null;try{o=await req.json();}catch(e){}
  const code=String(o&&o.code||'').replace(/\D/g,''),label=String(o&&o.label||'').replace(/[\u0000-\u001f<>&"']/g,'').trim().slice(0,24)||'device';
- await famInit(env);const now=Date.now(),who=(await sha('pair|'+(req.headers.get('cf-connecting-ip')||''))).slice(0,16);
+ await famInit(env);const now=Date.now(),who=(await sha('pair|'+daNet(req))).slice(0,16);
  /* #5772 one statement counts and takes the try before the code is compared, so tries sent at the same moment cannot pass the limit together; a right code gives its try back */
  const T=await env.DB.prepare('INSERT INTO famtry(k,at) SELECT ?1,?2 WHERE (SELECT count(*) FROM famtry WHERE at>?3 AND k=?1)<10 AND (SELECT count(*) FROM famtry WHERE at>?3)<100').bind(who,now,now-36e5).run();
  if(!(T&&T.meta&&T.meta.changes>0)){await daBg(ctx,daTries(env,u.origin));return J({error:'later'},429);}
@@ -119,12 +119,12 @@ async function famPair(req,env,u,ctx){if(req.method!=='POST')return J({error:'me
   await env.DB.prepare('DELETE FROM famtry WHERE at<?').bind(now-36e5).run();await daBg(ctx,daTries(env,u.origin));
   return J({error:'code'},403);}
  await env.DB.prepare('DELETE FROM famtry WHERE rowid=(SELECT rowid FROM famtry WHERE k=? AND at=? LIMIT 1)').bind(who,now).run();
- const par=!!(o&&o.parent===true),had=par?await famDev(req,env):null,dev=had||famHex(crypto.getRandomValues(new Uint8Array(16)));await daInit(env);
+ const par=!!(o&&o.parent===true),had=await famDev(req,env),dev=had||famHex(crypto.getRandomValues(new Uint8Array(16)));await daInit(env);
  if(!had)await env.DB.prepare('INSERT INTO famdev(dev,label,paired,seen) VALUES(?,?,?,?)').bind(dev,label,now,now).run();
  const up=par&&daN(await daQ(env,'INSERT OR IGNORE INTO famadm(dev,at) VALUES(?,?)',dev,now).run())>0;
- if(!had&&daCc(req))await daQ(env,'INSERT OR IGNORE INTO famgeo(dev,cc,at) VALUES(?,?,?)',dev,daCc(req),now).run();
+ await daCame(env,dev,daCc(req));/* its own waiting request is over: it must not replace this connection */const ask=await daMine(req,env).catch(()=>null);if(ask)await daQ(env,"UPDATE famask SET st='off' WHERE id=? AND st='new'",ask.id).run().catch(()=>{});
  if(!had||up)await daBg(ctx,daNewMail(env,u.origin,daKind(req),daCc(req),par?'חובר בקוד המשפחה, כמכשיר של הורה.':'חובר בקוד המשפחה.'));
- return new Response('{"ok":true}',{headers:Object.assign({'set-cookie':await famCookie(env,dev)},JH)});}
+ return new Response('{"ok":true}',{headers:daHd(await famCookie(env,dev),daCookie('',0))});}
 /* GET /pair: the parent's page, by what this device is: not connected = one button that asks (a number to compare); connected; a parent's device = answers, the list,
    notifications. The family code is folded away at the bottom. Parent-facing Hebrew, no kid screen links here. Everything from the server is written as text, never as HTML. */
 const PAIR=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>חיבור מכשיר</title>
@@ -133,13 +133,13 @@ const PAIR=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta
 <section id="new" hidden><p id="np">לוחצים על הכפתור, ומאשרים בטלפון של ההורה.</p><button id="ask">חיבור המכשיר</button></section>
 <section id="wait" hidden><p>המספר של המכשיר הזה:</p><div class="num" id="num"></div><p>בטלפון של ההורה: בודקים שמופיע אותו מספר, ולוחצים "אישור". אם לא הגיעה התראה, פותחים שם את הדף הזה.</p></section>
 <section id="on" hidden><p>המכשיר הזה מחובר.</p></section>
-<section id="par" hidden><div id="asks"></div><button id="push" class="q" hidden>קבלת התראה כשמכשיר מבקש להתחבר</button><h2>המכשירים המחוברים</h2><div id="devs"></div><p class="s" id="mail" hidden>האימייל האחרון לא נשלח.</p></section>
+<section id="par" hidden><div id="asks"></div><button id="push" class="q" hidden>קבלת התראה כשמכשיר מבקש להתחבר</button><h2>המכשירים המחוברים</h2><div id="devs"></div><p class="s" id="mail" hidden></p></section>
 <p id="m" role="status"></p>
 <details id="code"><summary>יש לי את קוד המשפחה</summary><form id="f"><label for="c">קוד המשפחה</label><input id="c" inputmode="numeric" autocomplete="off" required>
 <div id="nw"><label for="n">שם המכשיר</label><select id="n"><option>טאבלט</option><option>מחשב</option><option>טלפון</option><option>מכשיר אחר</option></select></div>
 <label class="ck"><input type="checkbox" id="p"><span>זה מכשיר של הורה: הוא מאשר ומנתק מכשירים. לא לסמן במכשיר של ילדים.</span></label>
 <button>חיבור</button></form></details><p><a id="bk" href="/">חזרה למשחק</a></p></main>
-<script>const $=x=>document.getElementById(x),say=t=>{$('m').textContent=t;};let S={},timer=0;
+<script>const $=x=>document.getElementById(x),say=t=>{$('m').textContent=t;};let S={},timer=0,turn=0,vk=null;
 const post=async(p,b)=>{try{return await fetch(p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});}catch(e){return null;}};
 const el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e;};
 const land=c=>{try{return new Intl.DisplayNames(['he'],{type:'region'}).of(c);}catch(e){return c;}};
@@ -148,34 +148,34 @@ const show=id=>{for(const x of ['new','wait','on','par'])$(x).hidden=x!==id;};
 const again=(f,ms)=>{clearTimeout(timer);timer=setTimeout(f,ms);};
 const done=()=>{say('המכשיר מחובר. המשחק נפתח...');setTimeout(()=>{location.href='/';},1200);};
 const wait=n=>{show('wait');$('num').textContent=n;again(poll,3000);};
-async function poll(){const r=await post('/api/dev/poll');let j=null;try{j=r&&r.ok&&await r.json();}catch(e){}
+async function poll(){const me=turn,r=await post('/api/dev/poll');if(me!==turn)return;let j=null;try{j=r&&r.ok&&await r.json();}catch(e){}
 if(!j)return again(poll,5000);if(j.st==='new')return wait(j.num);if(j.st==='ok'){clearTimeout(timer);return done();}
 show('new');say(j.st==='no'?'הבקשה לא אושרה.':'הזמן עבר. אפשר לבקש שוב.');}
 $('ask').onclick=async()=>{const b=$('ask');b.disabled=true;say('');const r=await post('/api/dev/ask');b.disabled=false;
 if(r&&r.ok){const j=await r.json();return wait(j.num);}
-if(r&&r.status===409)return load();say(!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===429?'יותר מדי בקשות. נסו שוב בעוד שעה.':'החיבור עוד לא זמין.');};
-const act=async(b,p,o,bad)=>{b.disabled=true;const r=await post(p,o);if(!r||!r.ok)say(bad);else say('');drawn='';await load();};
-let drawn='';function parent(){const k=JSON.stringify([S.asks.map(a=>a.id),S.devs]);$('mail').hidden=S.mail!=='bad';pushLook();if(k===drawn)return;drawn=k;const A=$('asks'),D=$('devs');A.textContent='';D.textContent='';
+if(r&&r.status===409)return load();say(!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===429?'יותר מדי בקשות. נסו שוב מאוחר יותר, או עם קוד המשפחה.':'החיבור עוד לא זמין.');};
+const act=async(b,p,o,bad)=>{b.disabled=true;const r=await post(p,o);say(!r?'אין חיבור לאינטרנט. בודקים ברשימה אם זה נשמר.':r.ok?'':bad);drawn='';await load();};
+let drawn='';function parent(){const k=JSON.stringify([S.asks.map(a=>a.id),S.devs]);$('mail').hidden=!S.mail;$('mail').textContent='אימייל מ-'+when(S.mail)+' לא נשלח.';pushLook();if(k===drawn)return;drawn=k;const A=$('asks'),D=$('devs');A.textContent='';D.textContent='';
 for(const a of S.asks){const x=el('div','','box ask');x.append(el('p',a.kind+' מבקש להתחבר'+(a.cc?' ('+land(a.cc)+')':'')),el('div',a.num,'num'),el('p','לאשר רק אם המספר הזה מופיע עכשיו על המכשיר החדש.'));
-const y=el('button','אישור'),n=el('button','לא לאשר','q');y.onclick=()=>act(y,'/api/dev/answer',{id:a.id,ok:true},'הבקשה כבר לא בתוקף.');n.onclick=()=>act(n,'/api/dev/answer',{id:a.id,ok:false},'הבקשה כבר לא בתוקף.');x.append(y,n);A.append(x);}
-for(const d of S.devs){const x=el('div','','box row'),t=el('div');t.append(el('p',d.label+(d.me?' (המכשיר הזה)':'')),el('p',(d.parent?'מכשיר של הורה. ':'')+'נראה לאחרונה: '+when(d.seen),'s'));x.append(t);
+const y=el('button','אישור'),n=el('button','לא לאשר','q');y.onclick=()=>{if(!y.sure){y.sure=1;y.textContent='כן, על המכשיר החדש כתוב '+a.num;return;}act(y,'/api/dev/answer',{id:a.id,ok:true},'הבקשה כבר לא בתוקף.');};n.onclick=()=>act(n,'/api/dev/answer',{id:a.id,ok:false},'הבקשה כבר לא בתוקף.');x.append(y,n);A.append(x);}
+for(const d of S.devs){const x=el('div','','box row'),t=el('div');t.append(el('p',d.label+(d.me?' (המכשיר הזה)':'')),el('p',(d.parent?'מכשיר של הורה. ':'')+'חובר: '+when(d.paired)+'. נראה לאחרונה: '+when(d.seen),'s'));x.append(t);
 if(!d.me){const b=el('button','ניתוק','q');b.onclick=()=>{if(!b.sure){b.sure=1;b.textContent='לנתק?';setTimeout(()=>{b.sure=0;b.textContent='ניתוק';},5000);return;}act(b,'/api/dev/off',{dev:d.dev},'הניתוק לא הצליח. נסו שוב.');};x.append(b);}D.append(x);}
 for(const b of A.querySelectorAll('button')){b.disabled=true;setTimeout(()=>{b.disabled=false;},600);}}/* a list that just moved takes no tap meant for the line before */
 const canPush=()=>!!(navigator.serviceWorker&&window.PushManager&&window.Notification);
-async function pushLook(){let sub=null;if(canPush())try{const g=await navigator.serviceWorker.getRegistration('/');sub=g&&await g.pushManager.getSubscription();}catch(e){}$('push').hidden=!canPush()||!!(S.push&&sub&&Notification.permission==='granted');}
-$('push').onclick=async()=>{const b=$('push');b.disabled=true;say('');let ok=false;try{const k=(await(await fetch('/api/pp/key')).json()).key;
+async function pushLook(){let sub=null;if(!vk)try{vk=(await(await fetch('/api/pp/key')).json()).key;}catch(e){}if(canPush())try{const g=await navigator.serviceWorker.getRegistration('/');sub=g&&await g.pushManager.getSubscription();}catch(e){}$('push').hidden=!canPush()||!!(S.push&&sub&&Notification.permission==='granted');}
+$('push').onclick=async()=>{const b=$('push');b.disabled=true;say('');let ok=false;try{const k=vk;/* read before the tap: some browsers allow the question only right after it */
 if(k&&await Notification.requestPermission()==='granted'){await navigator.serviceWorker.register('/sw.js');const g=await navigator.serviceWorker.ready,s=atob(k.replace(/-/g,'+').replace(/_/g,'/'));
 const sub=await g.pushManager.getSubscription()||await g.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(s,c=>c.charCodeAt(0))});const r=await post('/api/dev/sub',{endpoint:sub.endpoint});ok=!!(r&&r.ok);}}catch(e){}
 b.disabled=false;say(ok?'התראות פועלות.':'ההתראות לא הופעלו. בודקים שההתראות מותרות לאתר הזה בהגדרות הדפדפן.');if(ok)load();};
-async function load(){let r=null;clearTimeout(timer);try{r=await fetch('/api/dev',{cache:'no-store'});if(r.ok)S=await r.json();}catch(e){r=null;}
+async function load(){let r=null,j=null;clearTimeout(timer);const me=++turn;try{r=await fetch('/api/dev',{cache:'no-store'});if(r.ok)j=await r.json();}catch(e){r=null;}if(me!==turn)return;if(j)S=j;
 if(!r||!r.ok){if(!S.parent){$('code').open=true;say(r?'החיבור עוד לא זמין.':'אין חיבור לאינטרנט. נסו שוב.');}return again(load,15000);}
 $('h').textContent=S.parent?'המכשירים של המשפחה':'חיבור המכשיר למשחק';$('nw').hidden=S.on;$('code').hidden=S.parent;
 if(S.parent){show('par');parent();again(load,10000);}else if(S.on)show('on');else if(S.ask)wait(S.ask.num);
 else{show('new');$('ask').hidden=!S.ready;$('np').textContent=S.ready?'לוחצים על הכפתור, ומאשרים בטלפון של ההורה.':'קודם מחברים את הטלפון של ההורה, עם קוד המשפחה.';if(!S.ready)$('code').open=true;}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)($('wait').hidden?load:poll)();});
-$('f').onsubmit=async e=>{e.preventDefault();const par=$('p').checked;if(S.on&&!par)return say('המכשיר הזה כבר מחובר.');say('מתחבר...');const r=await post('/api/pair',{code:$('c').value,label:$('n').value,parent:par});
+$('f').onsubmit=async e=>{e.preventDefault();const par=$('p').checked;if(S.on&&!par)return say('המכשיר הזה כבר מחובר.');say('מתחבר...');turn++;clearTimeout(timer);const r=await post('/api/pair',{code:$('c').value,label:$('n').value,parent:par});
 if(r&&r.ok){$('c').value='';if(par){$('code').open=false;say('');return load();}return done();}
-say(!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===403?'הקוד לא נכון.':r.status===429?'יותר מדי ניסיונות. נסו שוב בעוד שעה.':'החיבור עוד לא זמין.');};
+if(!$('wait').hidden)poll();say(!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===403?'הקוד לא נכון.':r.status===429?'יותר מדי ניסיונות. נסו שוב בעוד שעה.':'החיבור עוד לא זמין.');};
 $('n').selectedIndex=/iPad|Android(?!.*Mobile)/.test(navigator.userAgent)?0:/Mobile/.test(navigator.userAgent)?2:1;load();</script></html>`;
 
 /* #4474 Earlier versions of the family save (save_hist, src famsave: 0010): GET /api/savehist lists them by date (a number and a time only, never content);

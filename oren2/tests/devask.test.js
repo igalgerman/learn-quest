@@ -58,12 +58,13 @@ const CODE = '123456789012', FAM = 'a0'.repeat(16), UA = { win: 'Mozilla/5.0 (Wi
     ok('a child device cannot answer', (await kid.go('/api/dev/answer', { id, ok: true })).s === 403); ok('the asking device cannot answer', (await pc.go('/api/dev/answer', { id, ok: true })).s === 403);
     ok('not from another page, or none', (await phone.go('/api/dev/answer', { id, ok: true }, { origin: 'https://elsewhere.test' })).s === 403 && (await pc.go('/api/dev/ask', {}, { origin: 'null' })).s === 403);
     ok('a broken answer is not an approval', (await phone.go('/api/dev/answer', { id, ok: 'false' })).s === 400 && (await phone.go('/api/dev/answer', { id: 'x', ok: true })).s === 409);
-    ok('approved once; a second answer changes nothing', (await phone.go('/api/dev/answer', { id, ok: true })).s === 200 && (await phone.go('/api/dev/answer', { id, ok: false })).s === 409);
+    const n0 = sent.mail.length; ok('approved once; a second answer changes nothing', (await phone.go('/api/dev/answer', { id, ok: true })).s === 200 && (await phone.go('/api/dev/answer', { id, ok: false })).s === 409);
     const spy = browser(env, { ip: '6.6.6.6' }); spy.jar['__Host-ask'] = id + '.' + '0'.repeat(64);
     ok('the approval works only in the browser that asked', (await spy.go('/api/dev/poll', {})).j.st === 'old' && !spy.jar['__Host-fam']);
-    const keep = pc.jar['__Host-ask'], n0 = sent.mail.length, c1 = await pc.go('/api/dev/poll', {});
-    ok('approved: connected, not a parent device', c1.j.st === 'ok' && !!pc.jar['__Host-fam'] && (await pc.go('/api/dev')).j.on === true && (await pc.go('/api/dev')).j.parent === false);
     ok('a mail about the new device', sent.mail.length === n0 + 1 && sent.mail.at(-1).to[0] === 'parent@example.test' && /מחשב Windows/.test(sent.mail.at(-1).text) && sent.mail.at(-1).key === 'Bearer mail-key');
+    ok('approved and not picked up yet: already in the list, can be disconnected', (await phone.go('/api/dev')).j.devs.length === 3);
+    const keep = pc.jar['__Host-ask'], c1 = await pc.go('/api/dev/poll', {});
+    ok('approved: connected, not a parent device', c1.j.st === 'ok' && !!pc.jar['__Host-fam'] && (await pc.go('/api/dev')).j.on === true && (await pc.go('/api/dev')).j.parent === false);
     const lost = browser(env); lost.jar['__Host-ask'] = keep;
     ok('the answer was lost on the way: the same browser gets the same device again, no second one', (await lost.go('/api/dev/poll', {})).j.st === 'ok' && lost.jar['__Host-fam'] === pc.jar['__Host-fam'] && q(env, 'SELECT count(*) n FROM famdev').n === 3 && sent.mail.length === n0 + 1);
     run(env, "INSERT INTO meta(k,v) VALUES('fam_enforce','1'),('fam_enforce_at','1')");
@@ -72,8 +73,15 @@ const CODE = '123456789012', FAM = 'a0'.repeat(16), UA = { win: 'Mozilla/5.0 (Wi
     const dev = pc.jar['__Host-fam'].split('.')[1], pdev = phone.jar['__Host-fam'].split('.')[1];
     ok('a child device cannot disconnect', (await kid.go('/api/dev/off', { dev })).s === 403); ok('a parent device does not disconnect itself', (await phone.go('/api/dev/off', { dev: pdev })).s === 409);
     ok('disconnected: no family save, and the old request does not bring it back', (await phone.go('/api/dev/off', { dev })).s === 200 && (await g(pc)) === 401 && (await lost.go('/api/dev/poll', {})).j.st === 'old' && (await lost.go('/api/dev')).j.on === false);
-    const np = browser(env, { ua: UA.tel, ip: '8.8.8.8' }); await np.go('/api/pair', { code: CODE, label: 'טלפון', parent: true });
-    ok('a lost phone: the new one connects with the code and disconnects the old one, which can do nothing more', (await np.go('/api/dev/off', { dev: pdev })).s === 200 && (await phone.go('/api/dev')).j.parent === false && (await g(phone)) === 401);
+    { const thief = browser(env, { ip: '6.6.6.7' }); await thief.go('/api/dev/ask', {}); const tid = (await phone.go('/api/dev')).j.asks[0].id; await phone.go('/api/dev/answer', { id: tid, ok: true });
+      await phone.go('/api/dev/off', { dev: q(env, 'SELECT dev FROM famask WHERE id=?', tid).dev }); ok('approved by mistake, disconnected before it picked up its answer: never connected', (await thief.go('/api/dev/poll', {})).j.st === 'old' && !thief.jar['__Host-fam']); }
+    await phone.go('/api/pp/' + FAM + '/sub', { endpoint: 'https://fcm.googleapis.com/fcm/send/phone1-lock' });
+    const np = browser(env, { ua: UA.tel, ip: '8.8.8.8' }); await np.go('/api/dev/ask', {}); const own = np.jar['__Host-ask']; await np.go('/api/pair', { code: CODE, label: 'טלפון', parent: true });
+    ok('asked first, then typed the code: a parent device, and the old request cannot change that', !(await np.go('/api/dev')).j.asks.length && (np.jar['__Host-ask'] = own, (await np.go('/api/dev/poll', {})).j.st === 'ok') && (await np.go('/api/dev')).j.parent === true);
+    ok('a lost phone: the new one connects with the code and disconnects the old one, which can do nothing more', (await np.go('/api/dev/off', { dev: pdev })).s === 200 &&  (await phone.go('/api/dev')).j.parent === false && (await g(phone)) === 401);
+    sent.push = []; await np.go('/api/pp/' + FAM + '/ask', { i: 'q1', x: 'x' }); ok('the lost phone gets no lock request either', !sent.push.length);
+    { const e5 = fresh(), p5 = browser(e5, { ua: UA.tel }), k5 = browser(e5); await p5.go('/api/pair', { code: CODE, label: 'x', parent: true }); await k5.go('/api/pair', { code: CODE, label: 'y' }); await k5.go('/api/pp/' + FAM + '/sub', { endpoint: 'https://fcm.googleapis.com/fcm/send/k5' });
+      e5.SAVES.get = e5.SAVES.put = e5.SAVES.delete = async () => { throw new Error('limit'); }; ok('the notification store fails: the device is still disconnected', (await p5.go('/api/dev/off', { dev: k5.jar['__Host-fam'].split('.')[1] })).s === 200 && (await k5.go('/api/dev')).j.on === false); }
     const kd = kid.jar['__Host-fam']; await kid.go('/api/pair', { code: CODE, label: 'x', parent: true });
     ok('a connected device becomes a parent device in place', kid.jar['__Host-fam'] === kd && (await kid.go('/api/dev')).j.parent === true);
     run(env, 'DELETE FROM famdev WHERE dev=?', kd.split('.')[1]); ok('a parent row of a removed device gives nothing', (await kid.go('/api/dev')).j.parent === false && (await kid.go('/api/dev/answer', { id, ok: true })).s === 403); }
@@ -83,14 +91,16 @@ const CODE = '123456789012', FAM = 'a0'.repeat(16), UA = { win: 'Mozilla/5.0 (Wi
     const asks = async () => (await phone.go('/api/dev')).j.asks;
     const a = browser(env, { ip: '2.0.0.1' }); await a.go('/api/dev/ask', {}); await phone.go('/api/dev/answer', { id: (await asks())[0].id, ok: false });
     ok('refused: told so, not connected', (await a.go('/api/dev/poll', {})).j.st === 'no' && !a.jar['__Host-fam'] && !a.jar['__Host-ask']);
+    ok('after a "no" the same address waits an hour', (await a.go('/api/dev/ask', {})).s === 429);
     const b = browser(env, { ip: '2.0.0.2' }); await b.go('/api/dev/ask', {}); const id = (await asks())[0].id; back(env, 301e3);
     ok('after five minutes: not shown, no answer taken', !(await asks()).length && (await phone.go('/api/dev/answer', { id, ok: true })).s === 409 && (await b.go('/api/dev/poll', {})).j.st === 'old' && !(await phone.go('/api/pp/pending?ep=x')).j.dv);
     const c = browser(env, { ip: '2.0.0.3' }); await c.go('/api/dev/ask', {}); await phone.go('/api/dev/answer', { id: (await asks())[0].id, ok: true }); back(env, 901e3);
     ok('approved but not picked up within 15 minutes: void', (await c.go('/api/dev/poll', {})).j.st === 'old' && !c.jar['__Host-fam']);
     run(env, 'DELETE FROM famask'); sent.push = [];
-    const many = await Promise.all(Array.from({ length: 30 }, () => browser(env, { ip: '3.3.3.3' }).go('/api/dev/ask', {}))); ok('30 requests at once from one address: two wait', many.filter(x => x.s === 200).length === 2 && many.filter(x => x.s === 429).length === 28);
-    const v6 = await Promise.all([1, 2, 3, 4].map(i => browser(env, { ip: '2001:db8:1:2::' + i }).go('/api/dev/ask', {}))); ok('IPv6: one home is one caller', v6.filter(x => x.s === 200).length === 2);
-    const far = await Promise.all(Array.from({ length: 30 }, (_, i) => browser(env, { ip: '4.4.4.' + i }).go('/api/dev/ask', {}))); ok('from many addresses: six wait in all, each with its own number', far.filter(x => x.s === 200).length === 2 && new Set((await asks()).map(x => x.num)).size === 6);
+    const many = await Promise.all(Array.from({ length: 30 }, () => browser(env, { ip: '3.3.3.3' }).go('/api/dev/ask', {}))); ok('30 requests at once from one address: four wait', many.filter(x => x.s === 200).length === 4 && many.filter(x => x.s === 429).length === 26);
+    const v6 = await Promise.all([1, 2, 3, 4, 5, 6].map(i => browser(env, { ip: '2001:db8:1:2::' + i }).go('/api/dev/ask', {}))); ok('IPv6: one home is one caller', v6.filter(x => x.s === 200).length === 4);
+    back(env, 301e3); await Promise.all([1, 2].map(() => browser(env, { ip: '3.3.3.4' }).go('/api/dev/ask', {})));
+    const far = await Promise.all(Array.from({ length: 30 }, (_, i) => browser(env, { ip: '4.4.4.' + i }).go('/api/dev/ask', {}))); ok('from many addresses: eight wait in all, each with its own number', far.filter(x => x.s === 200).length === 6 && new Set((await asks()).map(x => x.num)).size === 8);
     for (let r = 0; r < 8; r++) { back(env, 301e3); await Promise.all(Array.from({ length: 6 }, (_, i) => browser(env, { ip: '5.5.' + r + '.' + i }).go('/api/dev/ask', {}))); }
     ok('at most 20 requests and 5 pushes an hour', q(env, 'SELECT count(*) n FROM famask WHERE at>?', Date.now() - 36e5).n <= 20 && sent.push.length === 5, q(env, 'SELECT count(*) n FROM famask').n + ' ' + sent.push.length);
     ok('one mail about the many tries, not one each', sent.mail.filter(x => /ניסיונות/.test(x.subject)).length === 1);
@@ -100,10 +110,12 @@ const CODE = '123456789012', FAM = 'a0'.repeat(16), UA = { win: 'Mozilla/5.0 (Wi
   // ---------- mail: wrong codes, another country, no key, a failing service ----------
   { const env = fresh(), kid = browser(env, { ua: UA.tab }), of = s => sent.mail.filter(x => s.test(x.subject)).length; sent.mail = [];
     await kid.go('/api/pair', { code: CODE, label: 'טאבלט' }); const seen = async cc => { kid.cc = cc; run(env, 'UPDATE famdev SET seen=1'); return (await kid.go('/api/save/' + FAM)).s; };
-    await seen('IL'); ok('the usual country: no mail', of(/מדינה/) === 0); await seen('FR'); await seen('FR'); ok('a country for the first time: one mail', of(/מדינה/) === 1 && /טאבלט/.test(sent.mail.at(-1).text));
+    await seen('IL'); ok('the usual country: no mail', of(/מדינה/) === 0); kid.cc = 'FR'; await kid.go('/api/save/' + FAM); await seen('FR'); ok('a country for the first time: one mail, also right after a request from home', of(/מדינה/) === 1 && /טאבלט/.test(sent.mail.at(-1).text));
     const out = browser(env, { ip: '5.5.5.5' }); for (let i = 0; i < 9; i++) await out.go('/api/pair', { code: '1' }); ok('a few wrong codes: no mail', of(/ניסיונות/) === 0); for (let i = 0; i < 9; i++) await out.go('/api/pair', { code: '1' }); ok('ten wrong codes: one mail, also when the other alert went out today', of(/ניסיונות/) === 1);
-    const e2 = fresh(), o2 = browser(e2, { ip: '5.5.5.5' }); mailSt = 500; for (let i = 0; i < 20; i++) await o2.go('/api/pair', { code: '1' }); mailSt = 200; ok('the mail service refuses: one try an hour, and the parent page says so', of(/ניסיונות/) === 2 && q(e2, "SELECT v FROM meta WHERE k='fam_mail'").v === '500');
-    const e3 = fresh({ RESEND_KEY: undefined }), n = sent.mail.length, p3 = browser(e3); ok('no mail key: connecting works, nothing is sent', (await p3.go('/api/pair', { code: CODE, label: 'x', parent: true })).s === 200 && sent.mail.length === n && (await p3.go('/api/dev')).j.mail === 'off');
+    const e2 = fresh(), o2 = browser(e2, { ip: '5.5.5.5' }); mailSt = 500; for (let i = 0; i < 20; i++) await o2.go('/api/pair', { code: '1' }); mailSt = 200; ok('the mail service refuses: two sends an hour at most, and it is noted for the parent page', of(/ניסיונות/) === 3 && +q(e2, "SELECT v FROM meta WHERE k='fam_mail_bad'").v > 1e12);
+    const e3 = fresh({ RESEND_KEY: undefined }), n = sent.mail.length, p3 = browser(e3); ok('no mail key: connecting works, nothing is sent', (await p3.go('/api/pair', { code: CODE, label: 'x', parent: true })).s === 200 && sent.mail.length === n && (await p3.go('/api/dev')).j.mail === 0);
+    { const e4 = fresh(), p4 = browser(e4, { ua: UA.tel }); await p4.go('/api/pair', { code: CODE, label: 'x', parent: true }); const ex = e4.DB.prepare; e4.DB.prepare = s => { if (/famadm|famask|famgeo/.test(s)) throw new Error('down'); return ex(s); };
+      ok('the new tables fail: the save and the lock request still answer', (await p4.go('/api/save/' + FAM)).s !== 503 && (await p4.go('/api/pp/pending?ep=x')).s === 200); };
     ok('no signing secret: not available, no crash', (await browser(fresh({ FAMILY_SIGN: undefined })).go('/api/dev')).s === 503);
     ok('no secret of the mail or the code in what is served', !/mail-key|parent@example|123456789012/.test(await (await p3.go('/pair')).r.text())); }
 
@@ -126,7 +138,7 @@ const CODE = '123456789012', FAM = 'a0'.repeat(16), UA = { win: 'Mozilla/5.0 (Wi
     await pc.click('#ask'); await see(pc, '#wait'); const num = await pc.textContent('#num'); await pic(pc, 'wait');
     await pc.reload(); ok('page: a reload keeps the same number', await see(pc, '#wait') && (await pc.textContent('#num')) === num && /^\d\d$/.test(num));
     await ph.reload(); await see(ph, '.ask'); ok('page: the phone shows the same number and the kind of device', (await ph.textContent('.ask .num')) === num && /מחשב Windows/.test(await ph.textContent('.ask')) && !(await wide(ph))); await pic(ph, 'parent');
-    await ph.locator('.ask button', { hasText: /^אישור$/ }).click(); await pc.waitForURL(U + '/', { timeout: 12000 }).catch(() => {}); ok('page: approved, the new device opens the game', pc.url() === U + '/');
+    await ph.locator('.ask button', { hasText: /^אישור$/ }).click(); ok('page: approving asks once more, with the number', (await ph.locator('.ask button').first().textContent()).endsWith(num) && q(env, "SELECT count(*) n FROM famask WHERE st='new'").n === 1); await pic(ph, 'sure'); await ph.locator('.ask button').first().click(); await pc.waitForURL(U + '/', { timeout: 12000 }).catch(() => {}); ok('page: approved, the new device opens the game', pc.url() === U + '/');
     await pc.goto(U + '/pair'); ok('page: a connected device sees only that it is connected', await see(pc, '#on') && !(await pc.locator('#par').isVisible()) && !(await pc.locator('#ask').isVisible())); await pic(pc, 'on');
     await pc.locator('#code summary').click(); await pc.fill('#c', CODE); await pc.click('#f button'); ok('page: the code on a connected device, "parent" not marked: stays as it is', /כבר מחובר/.test(await pc.textContent('#m')) && q(env, 'SELECT count(*) n FROM famadm').n === 1);
     await ph.reload(); await see(ph, '#devs button'); await ph.click('#devs button'); ok('page: disconnect asks once more', /לנתק/.test(await ph.textContent('#devs button')) && q(env, 'SELECT count(*) n FROM famdev').n === 2);
