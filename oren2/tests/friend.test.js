@@ -1115,14 +1115,14 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     let play; for (const [width, height, lines] of [[360, 640, 1], [360, 640, 2], [360, 640, 3], [375, 667, 3], [899, 700, 2]]) { await p6.setViewportSize({ width, height });
       play = await p6.evaluate(async lines => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
         T.S().set.noDaily = 0; O.save.lk = null; if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
-        const g = document.querySelector('#sHome .hbub2'), sc = document.querySelector('#screens'), go = document.querySelector('#sHome .bigbtn.huge'), mid = () => { const r = go.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+        const g = document.querySelector('#sHome .hbub2'), sc = document.querySelector('#screens'), go = document.querySelector('#sHome .bigbtn.huge');
         await w(60); const late = document.createElement('div'); late.style.height = (lines - 1) * 28 + 'px'; g.appendChild(late); // home still grows a moment after it is drawn (the greeting's read button comes late)
         await w(300); const el = document.querySelector('.lkq'), out = { strip: !!el, spoken: !!el && !el.closest('[aria-hidden="true"]') };
         const see = () => { const r = go.getBoundingClientRect(), s = sc.getBoundingClientRect(), x = r.left + r.width / 2; return r.top >= s.top && r.bottom <= s.top + sc.clientHeight + 1 && [r.top + 4, r.top + r.height / 2, r.bottom - 4].every(y => go.contains(document.elementFromPoint(x, y))); };
-        out.land = see(); sc.scrollTop = 0; await w(60); out.top = see(); const m = mid(); el.querySelector('button').click(); await w(60);
-        return Object.assign(out, { moved: Math.round(Math.abs(mid() - m)), after: see(), left: document.querySelector('#sHome').style.marginTop }); }, lines);
-      ok('#6571 the strip leaves the whole big play button in view at ' + width + '×' + height + ' with ' + lines + ' greeting line(s), also scrolled to the very top; nothing jumps when it goes',
-        play.strip && play.land && play.top && play.after && play.moved <= 1 && !play.left, JSON.stringify(play)); }
+        out.land = see(); sc.scrollTop = 0; await w(60); out.top = see(); el.querySelector('button').click(); await w(60);
+        return Object.assign(out, { scrolled: sc.scrollTop, after: see(), left: document.querySelector('#sHome').style.marginTop }); }, lines);
+      ok('#6571 the strip leaves the whole big play button in view at ' + width + '×' + height + ' with ' + lines + ' greeting line(s), also scrolled to the very top; home at the top stays there when it goes (#6874)',
+        play.strip && play.land && play.top && play.after && play.scrolled === 0 && !play.left, JSON.stringify(play)); }
     // #6571 a four-line greeting that is there before the strip: the button's end is already a little below the window, but a tap on its middle works; the strip must not take that away
     await p6.setViewportSize({ width: 360, height: 640 });
     const long = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
@@ -1185,8 +1185,23 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
           const btns = ['.bigbtn.huge', '.againbtn', '.dmore'].map(s => q(s));
           return { strip: !!document.querySelector('.lkq'), mem: q('.hbub2').textContent.includes('אֶתְמוֹל'), top: Math.round(q('.hbub2').getBoundingClientRect().top - v.top), read: tap(q('.hbub2 .rdb')), taps: btns.map(tap),
             visible: sc.clientHeight, greeting: q('.hbub2').offsetHeight, buttons: btns.map(el => { const r = el.getBoundingClientRect(); return [Math.round(r.top - v.top), Math.round(r.bottom - v.top)]; }) }; };
-        const bare = await home(false), up = await home(true), late = await home(true, true); document.querySelector('.lkq button').click(); await still(); LIKE.SHOW_MS = ms;
-        return { bare, up, late, left: q('').style.marginTop + q('.hrow').style.zoom }; });
+        const bare = await home(false), up = await home(true), late = await home(true, true); document.querySelector('.lkq button').click(); await still();
+        const left = q('').style.marginTop + q('.hrow').style.zoom;
+        // #6874 the strip goes (a thumb, or by itself) while home is at the very top: home stays there
+        const goes = async (after, how) => { LIKE.SHOW_MS = 6e6;
+          const st = window.setTimeout; let byItself; window.setTimeout = (f, t, ...a) => { if (t === Math.ceil(LIKE.SHOW_MS / 15)) byItself = f; return st(f, t, ...a); }; // the strip's own SHOW_MS timer, fired by hand below (no waiting)
+          const raf = window.requestAnimationFrame; if (!after) window.requestAnimationFrame = f => setTimeout(() => raf(f), 150); // forced: the strip measures home before the greeting's read button is added
+          let readFirst = null; const seen = new MutationObserver(() => { if (readFirst === null && document.querySelector('.lkq')) readFirst = !!q('.hbub2 .rdb'); }); seen.observe(document.querySelector('#app'), { childList: true });
+          const up = await home(true, after); window.requestAnimationFrame = raf; window.setTimeout = st; seen.disconnect(); const lifted = q('').style.marginTop;
+          if (how === 'tap') document.querySelector('.lkq button').click(); else if (byItself) byItself();
+          await until(() => !document.querySelector('.lkq')); await still();
+          return { how, readFirst, strip: up.strip, lifted, gone: !document.querySelector('.lkq'), scrolled: sc.scrollTop, top: Math.round(q('.hbub2').getBoundingClientRect().top - sc.getBoundingClientRect().top),
+            read: (r => q('.hbub2 .rdb').contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)))(q('.hbub2 .rdb').getBoundingClientRect()), left: q('').style.marginTop + q('.hrow').style.zoom }; };
+        const gone = []; for (const after of [false, true]) for (const how of ['tap', 'time']) gone.push(Object.assign({ after }, await goes(after, how)));
+        LIKE.SHOW_MS = ms;
+        return { bare, up, late, left, gone }; });
+      for (const g of r.gone) ok('#6874 home at the top stays at the top when the strip goes ' + (g.how === 'tap' ? 'after a thumb tap' : 'by itself') + ' at ' + width + '×' + height + ', strip measured ' + (g.after ? 'after' : 'before') + ' the greeting\'s read button',
+        g.strip && g.readFirst === g.after && !!g.lifted && g.gone && g.scrolled === 0 && g.top >= 0 && g.read && !g.left, JSON.stringify(g));
       for (const [k, order] of [['up', 'measured as home opens'], ['late', 'measured after the greeting is whole']]) { const s = r[k];
         ok('#6794 the strip leaves the whole start-of-day greeting and its read-aloud button at ' + width + '×' + height + ', and takes no tap from the buttons below (' + order + ')',
           !r.bare.strip && s.strip && s.mem && s.top >= 0 && s.read && s.taps[0] && r.bare.taps.every((t, i) => !t || s.taps[i]) && !r.left, JSON.stringify(r)); } }
