@@ -23,7 +23,7 @@ async function famDev(req,env){if(!env.FAMILY_SIGN||!env.DB)return null;
    connects. ok=1 = a connected device whose upload is stored (what it held is up;
    the server copy only reads, so its connected read counts). Written only when it changes, else once an hour; a refused note never fails the request. */
 async function famUse(req,env,dev){if(!env.DB)return;try{await famInit(env);const m=/^([a-z0-9]{4,24})(?:\.(phone|tablet|desktop))?$/.exec(req.headers.get('x-game-dev')||''),put=req.method==='PUT';
- if(!put&&(!m||(dev&&m[1]!=='server')))return;
+ if(!put&&!(m&&m[1]==='server'))return;/* a page that is only opened is not a device in use: it is noted when it uploads, which takes a real tap (#6867) */
  const ua=(await sha(req.headers.get('user-agent')||'')).slice(0,12);
  const key=m?m[1]:dev?'paired:'+dev:'ua:'+ua;
  await env.DB.prepare('INSERT INTO famuse(dev,kind,ua,ok,seen) VALUES(?,?,?,?,?) ON CONFLICT(dev) DO UPDATE SET kind=excluded.kind,ok=excluded.ok,seen=excluded.seen WHERE famuse.ok<>excluded.ok OR famuse.seen<excluded.seen-3600000')
@@ -106,42 +106,35 @@ async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'
   if(env.DB){await dbInit(env);await env.DB.prepare('DELETE FROM saves WHERE id=?').bind(id).run();await smokeTidy(env,id);}if(env.SAVES.delete)await env.SAVES.delete(id);
   return J({ok:true});}
  return J({error:'method'},405);}
-/* POST /api/pair {code,label,parent}: the right family code connects this browser (new device row + cookie); parent:true makes it a parent's device (devask_part.js), also
-   when it is connected already: then its row stays. At most 10 wrong codes an hour per
+/* POST /api/pair {code,label}: the right family code connects this browser (new device row + cookie). At most 10 wrong codes an hour per
    caller and 100 an hour in all; the limit only stops new connections, never a connected device. */
-async function famPair(req,env,u,ctx){if(req.method!=='POST')return J({error:'method'},405);
+async function famPair(req,env,u){if(req.method!=='POST')return J({error:'method'},405);
  if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
  if(!env.DB||!env.FAMILY_CODE||!env.FAMILY_SIGN)return J({error:'not ready'},503);
  let o=null;try{o=await req.json();}catch(e){}
  const code=String(o&&o.code||'').replace(/\D/g,''),label=String(o&&o.label||'').replace(/[\u0000-\u001f<>&"']/g,'').trim().slice(0,24)||'device';
- await famInit(env);const now=Date.now(),who=(await sha('pair|'+daNet(req))).slice(0,16);
+ await famInit(env);const now=Date.now(),who=(await sha('pair|'+(req.headers.get('cf-connecting-ip')||''))).slice(0,16);
  /* #5772 one statement counts and takes the try before the code is compared, so tries sent at the same moment cannot pass the limit together; a right code gives its try back */
  const T=await env.DB.prepare('INSERT INTO famtry(k,at) SELECT ?1,?2 WHERE (SELECT count(*) FROM famtry WHERE at>?3 AND k=?1)<10 AND (SELECT count(*) FROM famtry WHERE at>?3)<100').bind(who,now,now-36e5).run();
- if(!(T&&T.meta&&T.meta.changes>0)){await daBg(ctx,daTries(env,u.origin));return J({error:'later'},429);}
+ if(!(T&&T.meta&&T.meta.changes>0))return J({error:'later'},429);
  if(!code||(await sha(code))!==(await sha(String(env.FAMILY_CODE).replace(/\D/g,'')))){
-  await env.DB.prepare('DELETE FROM famtry WHERE at<?').bind(now-36e5).run();await daBg(ctx,daTries(env,u.origin));
+  await env.DB.prepare('DELETE FROM famtry WHERE at<?').bind(now-36e5).run();
   return J({error:'code'},403);}
  await env.DB.prepare('DELETE FROM famtry WHERE rowid=(SELECT rowid FROM famtry WHERE k=? AND at=? LIMIT 1)').bind(who,now).run();
- const par=!!(o&&o.parent===true),had=await famDev(req,env),dev=had||famHex(crypto.getRandomValues(new Uint8Array(16)));await daInit(env);
- if(!had)await env.DB.prepare('INSERT INTO famdev(dev,label,paired,seen) VALUES(?,?,?,?)').bind(dev,label,now,now).run();
- const up=par&&daN(await daQ(env,'INSERT OR IGNORE INTO famadm(dev,at) VALUES(?,?)',dev,now).run())>0;
- await daCame(env,dev,daCc(req));/* its own waiting request is over: it must not replace this connection */const ask=await daMine(req,env).catch(()=>null);if(ask)await daQ(env,"UPDATE famask SET st='off' WHERE id=? AND st='new'",ask.id).run().catch(()=>{});
- if(!had||up)await daBg(ctx,daNewMail(env,u.origin,daKind(req),daCc(req),par?'חובר בקוד המשפחה, כמכשיר של הורה.':'חובר בקוד המשפחה.'));
- return new Response('{"ok":true}',{headers:daHd(await famCookie(env,dev),daCookie('',0))});}
+ const dev=famHex(crypto.getRandomValues(new Uint8Array(16)));
+ await env.DB.prepare('INSERT INTO famdev(dev,label,paired,seen) VALUES(?,?,?,?)').bind(dev,label,now,now).run();
+ return new Response('{"ok":true}',{headers:Object.assign({'set-cookie':await famCookie(env,dev)},JH)});}
 /* GET /pair: the parent's page, by what this device is: not connected = one button that asks (a number to compare); connected; a parent's device = answers, the list,
-   notifications. The family code is folded away at the bottom. Parent-facing Hebrew, no kid screen links here. Everything from the server is written as text, never as HTML. */
+   notifications. The first parent's device (or a new one after a lost phone) asks here in the same way and is approved by the owner script, by its number. Parent-facing Hebrew, no kid screen links here. Everything from the server is written as text, never as HTML. */
 const PAIR=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>חיבור מכשיר</title>
-<style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8;color:#222;font-size:17px}main{max-width:420px;margin:auto}h1{font-size:22px}h2{font-size:19px;margin:24px 0 8px}[hidden]{display:none!important}label{display:block;margin:14px 0 4px}#c,select{width:100%;box-sizing:border-box;font-size:20px;padding:10px;border:1px solid #bbb;border-radius:10px;background:#fff}#c{letter-spacing:3px;direction:ltr;text-align:center}button{margin-top:12px;width:100%;font-size:20px;border:0;border-radius:12px;background:#2f7fb3;color:#fff;padding:12px;cursor:pointer}button.q{background:#fff;color:#222;border:1px solid #bbb}button:disabled{opacity:.6}.num{font-size:72px;font-weight:700;text-align:center;letter-spacing:4px;margin:8px 0}.box{background:#fff;border-radius:12px;padding:14px;margin:10px 0}.box p{margin:4px 0}.row{display:flex;align-items:center;gap:10px}.row>div{flex:1}.row button{width:auto;margin:0;font-size:16px;padding:10px 14px}.s{color:#555;font-size:15px}.ck{display:flex;gap:10px;align-items:flex-start}.ck input{width:24px;height:24px;flex:none;margin:0}details{margin-top:28px}summary{cursor:pointer;padding:8px 0}#m{min-height:24px}#bk{font-size:16px;color:#22658f}</style>
+<style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8;color:#222;font-size:17px}main{max-width:420px;margin:auto}h1{font-size:22px}h2{font-size:19px;margin:24px 0 8px}[hidden]{display:none!important}button{margin-top:12px;width:100%;font-size:20px;border:0;border-radius:12px;background:#2f7fb3;color:#fff;padding:12px;cursor:pointer}button.q{background:#fff;color:#222;border:1px solid #bbb}button:disabled{opacity:.6}.num{font-size:72px;font-weight:700;text-align:center;letter-spacing:4px;margin:8px 0}.box{background:#fff;border-radius:12px;padding:14px;margin:10px 0}.box p{margin:4px 0}.row{display:flex;align-items:center;gap:10px}.row>div{flex:1}.row button{width:auto;margin:0;font-size:16px;padding:10px 14px}.s{color:#555;font-size:15px}#m{min-height:24px}#bk{font-size:16px;color:#22658f}</style>
 <main><h1 id="h">חיבור המכשיר למשחק</h1>
-<section id="new" hidden><p id="np">לוחצים על הכפתור, ומאשרים בטלפון של ההורה.</p><button id="ask">חיבור המכשיר</button></section>
+<section id="new" hidden><p>לוחצים על הכפתור, ומאשרים בטלפון של ההורה.</p><button id="ask">חיבור המכשיר</button></section>
 <section id="wait" hidden><p>המספר של המכשיר הזה:</p><div class="num" id="num"></div><p>בטלפון של ההורה: בודקים שמופיע אותו מספר, ולוחצים "אישור". אם לא הגיעה התראה, פותחים שם את הדף הזה.</p></section>
 <section id="on" hidden><p>המכשיר הזה מחובר.</p></section>
 <section id="par" hidden><div id="asks"></div><button id="push" class="q" hidden>קבלת התראה כשמכשיר מבקש להתחבר</button><h2>המכשירים המחוברים</h2><div id="devs"></div><p class="s" id="mail" hidden></p></section>
 <p id="m" role="status"></p>
-<details id="code"><summary>יש לי את קוד המשפחה</summary><form id="f"><label for="c">קוד המשפחה</label><input id="c" inputmode="numeric" autocomplete="off" required>
-<div id="nw"><label for="n">שם המכשיר</label><select id="n"><option>טאבלט</option><option>מחשב</option><option>טלפון</option><option>מכשיר אחר</option></select></div>
-<label class="ck"><input type="checkbox" id="p"><span>זה מכשיר של הורה: הוא מאשר ומנתק מכשירים. לא לסמן במכשיר של ילדים.</span></label>
-<button>חיבור</button></form></details><p><a id="bk" href="/">חזרה למשחק</a></p></main>
+<p><a id="bk" href="/">חזרה למשחק</a></p></main>
 <script>const $=x=>document.getElementById(x),say=t=>{$('m').textContent=t;};let S={},timer=0,turn=0,vk=null;
 const post=async(p,b)=>{try{return await fetch(p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});}catch(e){return null;}};
 const el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e;};
@@ -152,11 +145,11 @@ const again=(f,ms)=>{clearTimeout(timer);timer=setTimeout(f,ms);};
 const done=()=>{say('המכשיר מחובר. המשחק נפתח...');setTimeout(()=>{location.href='/';},1200);};
 const wait=n=>{show('wait');$('num').textContent=n;again(poll,3000);};
 async function poll(){const me=turn,r=await post('/api/dev/poll');if(me!==turn)return;let j=null;try{j=r&&r.ok&&await r.json();}catch(e){}
-if(!j)return again(poll,5000);if(j.st==='new')return wait(j.num);if(j.st==='ok'){clearTimeout(timer);return done();}
+if(!j)return again(poll,5000);if(j.st==='new')return wait(j.num);if(j.st==='ok'){await load();if(!S.parent)done();return;}
 show('new');say(j.st==='no'?'הבקשה לא אושרה.':'הזמן עבר. אפשר לבקש שוב.');}
 $('ask').onclick=async()=>{const b=$('ask');b.disabled=true;say('');const r=await post('/api/dev/ask');b.disabled=false;
 if(r&&r.ok){const j=await r.json();return wait(j.num);}
-if(r&&r.status===409)return load();say(!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===429?'יותר מדי בקשות. נסו שוב מאוחר יותר, או עם קוד המשפחה.':'החיבור עוד לא זמין.');};
+if(r&&r.status===409)return load();say(!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===429?'יותר מדי בקשות. נסו שוב מאוחר יותר.':'החיבור עוד לא זמין.');};
 const act=async(b,p,o,bad)=>{b.disabled=true;const r=await post(p,o);say(!r?'אין חיבור לאינטרנט. בודקים ברשימה אם זה נשמר.':r.ok?'':bad);drawn='';await load();};
 let drawn='';function parent(){const k=JSON.stringify([S.asks.map(a=>a.id),S.devs]);$('mail').hidden=!S.mail;$('mail').textContent='אימייל מ-'+when(S.mail)+' לא נשלח.';pushLook();if(k===drawn)return;drawn=k;const A=$('asks'),D=$('devs');A.textContent='';D.textContent='';
 for(const a of S.asks){const x=el('div','','box ask');x.append(el('p',a.kind+' מבקש להתחבר'+(a.cc?' ('+land(a.cc)+')':'')),el('div',a.num,'num'),el('p','לאשר רק אם המספר הזה מופיע עכשיו על המכשיר החדש.'));
@@ -171,15 +164,12 @@ if(k&&await Notification.requestPermission()==='granted'){await navigator.servic
 const sub=await g.pushManager.getSubscription()||await g.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(s,c=>c.charCodeAt(0))});const r=await post('/api/dev/sub',{endpoint:sub.endpoint});ok=!!(r&&r.ok);}}catch(e){}
 b.disabled=false;say(ok?'התראות פועלות.':'ההתראות לא הופעלו. בודקים שההתראות מותרות לאתר הזה בהגדרות הדפדפן.');if(ok)load();};
 async function load(){let r=null,j=null;clearTimeout(timer);const me=++turn;try{r=await fetch('/api/dev',{cache:'no-store'});if(r.ok)j=await r.json();}catch(e){r=null;}if(me!==turn)return;if(j)S=j;
-if(!r||!r.ok){if(!S.parent){$('code').open=true;say(r?'החיבור עוד לא זמין.':'אין חיבור לאינטרנט. נסו שוב.');}return again(load,15000);}
-$('h').textContent=S.parent?'המכשירים של המשפחה':'חיבור המכשיר למשחק';$('nw').hidden=S.on;$('code').hidden=S.parent;
+if(!r||!r.ok){if(!S.parent)say(r?'החיבור עוד לא זמין.':'אין חיבור לאינטרנט. נסו שוב.');return again(load,15000);}
+$('h').textContent=S.parent?'המכשירים של המשפחה':'חיבור המכשיר למשחק';
 if(S.parent){show('par');parent();again(load,10000);}else if(S.on)show('on');else if(S.ask)wait(S.ask.num);
-else{show('new');$('ask').hidden=!S.ready;$('np').textContent=S.ready?'לוחצים על הכפתור, ומאשרים בטלפון של ההורה.':'קודם מחברים את הטלפון של ההורה, עם קוד המשפחה.';if(!S.ready)$('code').open=true;}}
+else show('new');}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)($('wait').hidden?load:poll)();});
-$('f').onsubmit=async e=>{e.preventDefault();const par=$('p').checked;if(S.on&&!par)return say('המכשיר הזה כבר מחובר.');say('מתחבר...');turn++;clearTimeout(timer);const r=await post('/api/pair',{code:$('c').value,label:$('n').value,parent:par});
-if(r&&r.ok){$('c').value='';if(par){$('code').open=false;say('');return load();}return done();}
-if(!$('wait').hidden)poll();say(!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===403?'הקוד לא נכון.':r.status===429?'יותר מדי ניסיונות. נסו שוב בעוד שעה.':'החיבור עוד לא זמין.');};
-$('n').selectedIndex=/iPad|Android(?!.*Mobile)/.test(navigator.userAgent)?0:/Mobile/.test(navigator.userAgent)?2:1;load();</script></html>`;
+load();</script></html>`;
 
 /* #4474 Earlier versions of the family save (save_hist, src famsave: 0010): GET /api/savehist lists them by date (a number and a time only, never content);
    POST /api/savehist/restore {hid} keeps the current save first (a new history entry, so the restore can be undone from the same list), then makes the chosen

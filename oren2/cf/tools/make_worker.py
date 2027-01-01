@@ -1160,7 +1160,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
  const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u).catch(e=>J({error:'save',why:String(e&&e.message||e).slice(0,200)},503));/* #6120 a database error: the game tries again */
  if(p==='/api/savehist'||p==='/api/savehist/restore')return famHist(req,env,u).catch(e=>J({error:'hist',why:String(e&&e.message||e).slice(0,200)},503));/* #4474 */
- if(p==='/api/pair')return famPair(req,env,u,ctx).catch(()=>J({error:'pair'},503));/* #1614 */
+ if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
  if(p==='/api/dev'||p.startsWith('/api/dev/'))return devApi(req,env,u,ctx).catch(()=>J({error:'dev'},503));
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
  return new Response('Not found',{status:404});}};/* #6242 the page, sw.js, manifest, icons and sounds never come here: static files, excluded in _routes.json */
