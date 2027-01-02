@@ -20,7 +20,7 @@ pregen.mkdir(parents=True)
 voice.mkdir()
 (pregen / "said.json").write_text(json.dumps(["Recorded", "Bad", "Missing"]))
 (pregen / "said.kind").write_text("real")
-(pregen / "state.json").write_text(json.dumps({"done": {"Recorded": 1, "Bad": 1}}))
+(pregen / "state.json").write_text(json.dumps({"done": {"Recorded": 1, "Bad": 1}, "no": {"Missing": 1}}))
 (voice / "state.json").write_text(json.dumps({"items": {
     "he-IL-Chirp3-HD-Kore|0.90|Bad": {"t": "Bad", "v": "he-IL-Chirp3-HD-Kore", "r": 0.9, "st": "bad"},
 }}))

@@ -367,17 +367,37 @@ const INIT = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vmiss-'));
     const list = Array.from({ length: 24 }, (_, i) => 'מִשְׁפָּט ' + (i + 1) + '.').concat([{ t: 'Hello Noam', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }]);
     const done = { 'מִשְׁפָּט 1.': 1, 'מִשְׁפָּט 2.': 1, 'en-US-Chirp3-HD-Despina|0.85|Hello Noam': 1 };
-    fs.writeFileSync(path.join(dir, 'said.json'), JSON.stringify(list)); fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ day: '2026-11-26', newToday: 3, done }));
+    const idOf = x => typeof x === 'string' ? x : x.v + '|' + x.r + '|' + x.t, marks = l => Object.fromEntries(l.map(x => [idOf(x), 1]));
+    const sid = t => require('crypto').createHash('sha1').update(t).digest('hex').slice(0, 8);
+    const idsIn = s => s.match(/\b[0-9a-f]{8}\b/g) || [];
+    const G3 = /\d+ of \d+/;   // #6861 what health metric G3 reads from the status line
+    fs.writeFileSync(path.join(dir, 'said.json'), JSON.stringify(list));
+    // #6861 an empty done-list: nothing was asked of the site, so nothing is missing
+    const u = run(dir);
+    ok('#6861 empty done-list: both counts, nothing counted as missing', /^text=0 with no recording · 25 not checked yet · total 25 · voice /m.test(u.out) && /^missing=0$/m.test(u.out) && /0 with no recording · 25 not checked yet/.test(u.log) && /25 not checked yet/.test(u.sum), u.out.trim());
+    ok('#6861 empty done-list: no "N of M" for G3, no id listed as missing', !G3.test(u.out) && idsIn(u.log).length === 0, u.out.trim() + ' | ' + u.log.trim());
+    // #6861 a partly filled one: 3 recorded, sentences 3-7 asked and without a recording, 17 not asked yet
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ done, no: marks(list.slice(2, 7)) }));
+    const h = run(dir);
+    ok('#6861 partly filled: both counts', /^text=5 with no recording · 17 not checked yet · total 25 · voice \d{4}-\d\d-\d\d: made 0 · bad 0$/m.test(h.out) && /^missing=5$/m.test(h.out) && /5 with no recording · 17 not checked yet/.test(h.sum), h.out.trim());
+    ok('#6861 partly filled: no "N of M" for G3, only the really missing ids (#5770)', !G3.test(h.out) && idsIn(h.log).join() === list.slice(2, 7).map(sid).join() && !h.log.includes('מִשְׁפָּט') && !h.sum.includes('מִשְׁפָּט'), h.log.trim());
+    // #6861 the status keeps within GitHub's 140 characters at four-digit counts with the cap flag
+    { const big = fs.mkdtempSync(path.join(os.tmpdir(), 'vbig-')), many = Array.from({ length: 9999 }, (_, i) => 's' + i), day = new Date().toISOString().slice(0, 10);   // clock-ok: the same real clock the tool under test reads
+      fs.writeFileSync(path.join(big, 'said.json'), JSON.stringify(many)); fs.writeFileSync(path.join(big, 'state.json'), JSON.stringify({ day, newToday: 400, capMonth: day.slice(0, 7), no: marks(many.slice(0, 5000)) }));
+      const line = (run(big).out.match(/^text=(.*)$/m) || [])[1] || '';
+      ok('#6861 status line fits 140 characters', line.length > 0 && line.length <= 140 && /monthly voice cap reached/.test(line), line.length + ' ' + line); }
+    // everything asked: the line is as before
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ day: '2026-11-26', newToday: 3, done, no: marks(list.filter(x => !done[idOf(x)])) }));
     const before = fs.readFileSync(path.join(dir, 'said.json'), 'utf8') + fs.readFileSync(path.join(dir, 'state.json'), 'utf8');
     const a = run(dir);
     ok('missing report: exits 0 even when sentences are missing (not a failure)', a.code === 0, a.code + ' ' + a.log.slice(0, 200));
     ok('missing report: count of sentences with no recording', /22 of 25 /.test(a.log) && /^missing=22$/m.test(a.out), a.log.split('\n')[0] + ' | ' + a.out.trim());
-    const sid = t => require('crypto').createHash('sha1').update(t).digest('hex').slice(0, 8), ids = a.log.match(/\b[0-9a-f]{8}\b/g) || [];
+    const ids = idsIn(a.log);
     ok('missing report: short ids of the first 20, never the text (#5770)', ids.length === 20 && ids.includes(sid('מִשְׁפָּט 3.')) && !ids.includes(sid('מִשְׁפָּט 23.')) && !a.log.includes('מִשְׁפָּט'), ids.length + ' listed');
     ok('missing report: in the job summary too, ids only', /22 of 25/.test(a.sum) && a.sum.includes(sid('מִשְׁפָּט 3.')) && !a.sum.includes('מִשְׁפָּט'), a.sum.slice(0, 120));
     ok('missing report: one-line status text for the dashboard', /^text=22 of 25 kid sentences have no recording yet( · voice \d{4}-\d\d-\d\d: made \d+ · missing 22 · bad \d+)?$/m.test(a.out), a.out.trim());
     ok('missing report: read-only (list and state unchanged)', before === fs.readFileSync(path.join(dir, 'said.json'), 'utf8') + fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
-    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ done: Object.fromEntries(list.map(x => [typeof x === 'string' ? x : x.v + '|' + x.r + '|' + x.t, 1])) }));
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ done: marks(list) }));
     const z = run(dir);
     ok('missing report: all recorded -> 0', z.code === 0 && /^missing=0$/m.test(z.out) && /0 of 25 /.test(z.log), z.out.trim());
     const e = run(fs.mkdtempSync(path.join(os.tmpdir(), 'vmiss-')));
