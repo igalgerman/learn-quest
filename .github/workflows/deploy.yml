@@ -218,11 +218,11 @@ jobs:
         run: python3 oren2/ci/deploy_ci.py voicemove https://oren-game.pages.dev
 
   voice-level:
-    # #5764: after a deploy's pregen and once a day, the recorded clips of the sentence list that are not levelled yet get one loudness and no
+    # #5764: once a day (#6852: not after a deploy, where pregen's new clips still wait for approval), the recorded clips of the sentence list that are not levelled yet get one loudness and no
     # silence at the edges (cf/tools/voicelevel.js: ffmpeg here, no Google call). Stops at the daily limit, a full voice store or 40 minutes and
     # goes on in a later run. Its summary has counts only; no cache and no artifact, so no audio or text is kept.
     needs: [plan, deploy, pregen]
-    if: ${{ !cancelled() && (needs.deploy.outputs.deployed == 'true' || (github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1')) }}
+    if: ${{ !cancelled() && github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     concurrency:

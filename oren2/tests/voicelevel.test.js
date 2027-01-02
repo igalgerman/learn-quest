@@ -64,6 +64,18 @@ async function site() {
     if (u.pathname === '/api/tts/level' && init.method === 'POST') S.uploads++;
     return req(u.pathname + u.search, init); };
   S.lines = [];
+  S.reads = [];   // the GET calls of the levelled list, as their query strings
+  const passOn = S.fetch;
+  S.fetch = async (url, init = {}) => { const u = new URL(url);
+    if (u.pathname === '/api/tts/level' && (init.method || 'GET') === 'GET') S.reads.push(u.search);
+    return passOn(url, init); };
+  /* one GET of the levelled list, with every SQL statement it makes */
+  S.read = async (search, headers = { 'x-voice-key': KEY }) => {
+    const sql = [], dbs = [env.DB, env.VOICE1, env.VOICE2], real = dbs.map(d => d.prepare);
+    dbs.forEach((d, i) => { d.prepare = q => { sql.push(q); return real[i](q); }; });
+    try { const r = await req('/api/tts/level' + search, { headers }); return { status: r.status, body: await r.json(), sql }; }
+    finally { dbs.forEach((d, i) => { d.prepare = real[i]; }); }
+  };
   S.run = () => V.run({ site: 'https://voice.test', key: KEY, fetch: S.fetch, log: l => S.lines.push(l) });
   return S;
 }
@@ -96,6 +108,17 @@ const good = bin => { const x = pcm(bin), e = audible(x); return e.lead < 0.1 &&
     await S.setList([...texts, 'מִשְׁפָּט שָׁקֵט', 'מִשְׁפָּט מְמַתִּין', 'מִשְׁפָּט שֶׁלֹּא הֻקְלַט']);
     const g0 = google, silent = await S.heard('מִשְׁפָּט שָׁקֵט');
     const a = await S.run();
+    // #6852 the list of levelled sentences groups the whole release table: one run reads it once, then asks for the fill only
+    ok('a run reads the full list once, then the fill only', S.reads.join(' ') === ' ?fill', JSON.stringify(S.reads));
+    ok('the line still shows the voice store fill', /voice store \d+%/.test(a.line), a.line);
+    S.env.size = 230e6;
+    const full = await S.read(''), fill = await S.read('?fill');
+    ok('the fill-only read gives ok and the fill of the full read, no id lists', fill.status === 200 && fill.body.ok === true && fill.body.fill === full.body.fill && fill.body.fill > 0 &&
+      Object.keys(fill.body).sort().join() === 'fill,ok', JSON.stringify(fill.body));
+    const tables = q => /\bSELECT\b[\s\S]*\btts_(release|pending)\b/i.test(q);
+    ok('it reads neither tts_release nor tts_pending', full.sql.some(tables) && !fill.sql.some(tables), fill.sql.join(' | '));
+    ok('the fill-only read needs the voice key', (await S.read('?fill', {})).status === 401 && (await S.read('?fill', { 'x-admin-key': 'parent' })).status === 401);
+    S.env.size = 0;
     ok('every published clip of the list is levelled', a.code === 0 && a.processed === 3 && (await Promise.all(texts.map(S.heard))).every(good), a.line);
     ok('a clip that fails the checks is not uploaded, the old one plays', S.uploads === 3 && (await S.heard('מִשְׁפָּט שָׁקֵט')).equals(silent));
     ok('each published clip is read back for the counts', a.outside === 0 && a.edges === 0 && a.unread === 0 && texts.every(t => S.asked.filter(x => x === t).length === 2), a.line);
@@ -151,7 +174,10 @@ const good = bin => { const x = pcm(bin), e = audible(x); return e.lead < 0.1 &&
   // 5. the job that runs it keeps no audio
   { const y = fs.readFileSync(path.join(L.ROOT, '..', '.github', 'workflows', 'deploy.yml'), 'utf8').split(/^  (?=[a-z-]+:$)/m).find(j => j.startsWith('voice-level:')) || '';
     ok('deploy.yml runs the tool in its own job, with the voice key', /voicekey\.js/.test(y) && /voicelevel\.js/.test(y));
-    ok('that job keeps no cache and no artifact', y && !/actions\/cache|upload-artifact/.test(y)); }
+    ok('that job keeps no cache and no artifact', y && !/actions\/cache|upload-artifact/.test(y));
+    // #6852 in the daily run only: after a deploy the new clips still wait for approval
+    const when = (/^    if: (.*)$/m.exec(y) || [])[1];
+    ok('that job runs in the daily run only, never after a deploy', when === "${{ !cancelled() && github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1' }}", when); }
 
   // 6. both kinds of clip play to the end in the browsers of the family devices
   const clips = { levelled: made.loud || mp3(signal(SAMPLES.loud), '64k'), 'new format (64 kbps)': mp3(signal(SAMPLES.loud), '64k') };
