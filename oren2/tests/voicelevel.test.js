@@ -177,7 +177,27 @@ const good = bin => { const x = pcm(bin), e = audible(x); return e.lead < 0.1 &&
     ok('that job keeps no cache and no artifact', y && !/actions\/cache|upload-artifact/.test(y));
     // #6852 in the daily run only: after a deploy the new clips still wait for approval
     const when = (/^    if: (.*)$/m.exec(y) || [])[1];
-    ok('that job runs in the daily run only, never after a deploy', when === "${{ !cancelled() && github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1' }}", when); }
+    ok('that job runs in the daily run only, never after a deploy', when === "${{ !cancelled() && github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1' }}", when);
+    // #6903 a slow or broken package mirror must not fail the ffmpeg step: its script runs here against a fake mirror and a fake PyPI
+    const step = (y.split(/^      - name: ffmpeg\n/m)[1] || '').split(/^      - /m)[0];
+    const script = (/^        run: \|\n((?:          .*\n|\n)+)/m.exec(step) || /^        run: (.*)$/m.exec(step) || [])[1] || '';
+    const run = (mirror, pypi) => {   // 0 = works, 100 = fails, 124 = timed out
+      const d = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ffstep-'));
+      const stub = (name, body) => fs.writeFileSync(path.join(d, name), '#!/bin/bash\n' + body + '\n', { mode: 0o755 });
+      const works = `printf '#!/bin/bash\\nexit 0\\n' > "${d}/$1"; /bin/chmod +x "${d}/$1"`;
+      stub('put', works);
+      stub('timeout', 'shift; exec "$@"');
+      stub('apt-get', mirror ? 'exit ' + mirror : '[ "$1" = install ] && put ffmpeg; exit 0');
+      stub('pip', pypi ? 'exit ' + pypi : 'put pypi-ffmpeg');
+      stub('python3', `echo "${d}/pypi-ffmpeg"`);
+      stub('sudo', `if [ "$1" = ln ]; then exec /bin/ln -sf "$3" "${d}/ffmpeg"; fi; exec "$@"`);   // never the real /usr/local/bin
+      const r = spawnSync('/bin/bash', ['-e', '-c', script + '\nffmpeg -version'], { env: { PATH: d }, encoding: 'utf8' });
+      fs.rmSync(d, { recursive: true, force: true });
+      return r.status; };
+    for (const [what, mirror, pypi] of [['fails', 100, 0], ['times out', 124, 0]])
+      ok('ffmpeg step: a mirror that ' + what + ' still ends with a working ffmpeg', !!script && run(mirror, pypi) === 0);
+    ok('ffmpeg step: PyPI down, the mirror still gives ffmpeg', !!script && run(0, 124) === 0);
+    ok('ffmpeg step: no source at all fails the step', !!script && run(100, 100) !== 0); }
 
   // 6. both kinds of clip play to the end in the browsers of the family devices
   const clips = { levelled: made.loud || mp3(signal(SAMPLES.loud), '64k'), 'new format (64 kbps)': mp3(signal(SAMPLES.loud), '64k') };
