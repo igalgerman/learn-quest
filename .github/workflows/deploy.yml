@@ -385,6 +385,7 @@ jobs:
           key: pregen-state-${{ github.run_id }}
           restore-keys: pregen-state-
       - name: Put the kid's name back into the restored state (#5710)
+        if: hashFiles('oren2/ci/kidname_ci.py') != ''
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_ci.py show ~/.cache/oren-pregen
@@ -399,7 +400,7 @@ jobs:
       # #5350: saved right here, so a cancel in a later step keeps what this run recorded; never over a state that was not restored
       - name: Take the kid's name out of the state (#5710)
         id: hide
-        if: always() && steps.pgstate.outcome == 'success'
+        if: always() && steps.pgstate.outcome == 'success' && hashFiles('oren2/ci/kidname_ci.py') != ''
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_ci.py hide ~/.cache/oren-pregen
@@ -410,7 +411,7 @@ jobs:
           path: ~/.cache/oren-pregen
           key: pregen-state-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Put the kid's name back for the report (#5710)
-        if: always() && steps.hide.outcome == 'success'
+        if: always() && steps.hide.outcome == 'success' && hashFiles('oren2/ci/kidname_ci.py') != ''
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_ci.py show ~/.cache/oren-pregen
@@ -427,7 +428,7 @@ jobs:
         run: gh api "repos/${{ github.repository }}/statuses/${{ needs.plan.outputs.sha }}" -f state=success -f context=voice-missing -f description="$TEXT" >/dev/null || echo "could not post the voice-missing status"
       - name: Take the kid's name out again (#5710)
         id: hide_daily
-        if: always() && steps.pgstate.outcome == 'success'
+        if: always() && steps.pgstate.outcome == 'success' && hashFiles('oren2/ci/kidname_ci.py') != ''
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_ci.py hide ~/.cache/oren-pregen
@@ -480,6 +481,8 @@ jobs:
           key: voicecheck-state-${{ github.run_id }}
           restore-keys: voicecheck-state-
       - name: Put the kid's name back into the restored state (#5710)
+        if: hashFiles('oren2/ci/kidname_ci.py') != ''
+        id: show
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_ci.py show ~/.cache/oren-pregen ~/.cache/oren-voicecheck
@@ -492,7 +495,7 @@ jobs:
       - name: Voice check (#405)
         # #6806 Gemini is paused: no sentence is listened to (the summary says so); the parent's choices and the listening and review
         # pages are still handled. Job summary = counts + short ids (#5770), full findings on the review page; never fails the job
-        if: ${{ !cancelled() && steps.vcstate.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.vcstate.outcome == 'success' && steps.show.outcome != 'failure' }}
         continue-on-error: true
         timeout-minutes: 50
         env:
@@ -502,7 +505,7 @@ jobs:
         run: node oren2/cf/tools/voicecheck.js
       - name: Take the kid's name out of the state (#5710)
         id: hide
-        if: always() && steps.vcstate.outcome == 'success'
+        if: always() && steps.vcstate.outcome == 'success' && hashFiles('oren2/ci/kidname_ci.py') != ''
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_ci.py hide ~/.cache/oren-voicecheck

@@ -58,7 +58,7 @@ jobs:
           key: voicecheck-state-${{ github.run_id }}
           restore-keys: voicecheck-state-
       - name: Put the kid's name back into the restored state (#5710)
-        if: steps.game.outputs.here
+        if: steps.game.outputs.here && hashFiles('oren2/ci/kidname_ci.py') != ''
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_ci.py show ~/.cache/oren-voicecheck
@@ -93,7 +93,7 @@ jobs:
         run: node oren2/cf/tools/voicecheck.js --local
       - name: Take the kid's name out of the state (#5710)
         id: hide
-        if: always() && steps.vcstate.outcome == 'success' && github.ref == 'refs/heads/main'
+        if: always() && steps.vcstate.outcome == 'success' && github.ref == 'refs/heads/main' && hashFiles('oren2/ci/kidname_ci.py') != ''
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_ci.py hide ~/.cache/oren-voicecheck

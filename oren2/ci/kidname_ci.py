@@ -2,7 +2,9 @@
   python3 oren2/ci/kidname_ci.py mask          first step of the job: the log masks each form (GitHub masks only the whole secret)
   python3 oren2/ci/kidname_ci.py hide DIR...   before a cache save: every real form in the folder's files -> a placeholder
   python3 oren2/ci/kidname_ci.py show DIR...   after a cache restore: the placeholders -> the real forms
-hide / show without a usable secret exit 1 (then the state is not saved)."""
+hide / show without a usable secret exit 1 (then the state is not saved).
+The match is on the exact forms only, on purpose: show must put back exactly what hide took out, and the saved files
+hold the forms as the build wrote them."""
 import os, pathlib, re, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
