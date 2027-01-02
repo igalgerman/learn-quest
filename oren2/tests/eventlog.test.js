@@ -109,7 +109,7 @@ async function outageRegression(ok) {
   await outageRegression(ok);
   const m = L.site(await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href));
   const kv = new Map(); const KV = { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix)).map(name => ({ name })) }) };
-  const D1 = fakeD1(); const env = { DIAG_KEY: 'sekret', LOG_READ_KEY: 'rd-key-675', SAVES: KV, DB: D1 };
+  const D1 = fakeD1(); const env = { DIAG_KEY: 'sekret', LOG_READ_KEY: 'rd-key-675', SAVES: KV, DB: D1, LOG_QUOTA: '1e12' };   // #6019 the suite's pages are not connected devices: no hourly budget here (famdev tests it)
   const f = (u, o, e = env) => m.default.fetch(new Request('https://oren.test' + u, o), e);
   const fam = 'a0'.repeat(16), H = { headers: { 'x-admin-key': 'sekret' } };
   const post = (b, e) => f('/api/log', { method: 'POST', body: typeof b === 'string' ? b : JSON.stringify(b) }, e);
@@ -125,11 +125,11 @@ async function outageRegression(ok) {
     const w0 = D1.log.length;
     const r = await post({ fam, sid: 'abcd1234', tz: -120, ev }); const j = await r.json();
     ok('log: a batch is stored', r.status === 200 && j.ok && j.n === ev.length, JSON.stringify(j));
-    const R = rows(); ok('log: one D1 row per batch (one write)', R.length === 1 && R[0].n === ev.length && D1.log.slice(w0).filter(s => /^\s*(INSERT|UPDATE|REPLACE)/i.test(s) && !/INTO meta\(k,v\) VALUES\('evprune'/.test(s)).length === 1 /* #4886 the hourly prune slot claim is not the batch's write */, String(R.length));
+    const R = rows(); ok('log: one D1 row per batch (one write)', R.length === 1 && R[0].n === ev.length && D1.log.slice(w0).filter(s => /^\s*(INSERT|UPDATE|REPLACE)/i.test(s) && !/INTO meta\(k,v\) VALUES\('evprune'/.test(s) && !/INTO meta\(k,v\) VALUES\('lq:'/.test(s)).length === 1 /* #4886 the hourly prune slot claim is not the batch's write; #6019 nor is the hourly budget */, String(R.length));
     ok('log: only a short hash of the family id is kept', R[0].fam.length === 6 && !JSON.stringify(R).includes(fam));
     const st = JSON.parse(R[0].ev); ok('log: nested objects dropped, long strings cut', st[10].nest === undefined && st[10].long.length <= 160 && st[10].msg === 'boom', JSON.stringify(st[10]).slice(0, 120));
     const w1 = D1.log.length; await post({ fam, sid: 'abcd1234', tz: -120, ev: [{ i: 13, t: t0 + 16000, k: 'tap', s: 'sPlay', tg: '.key' }] });
-    ok('log: a second batch is one more INSERT and no extra prune write', D1.log.slice(w1).filter(s => /^\s*(INSERT|DELETE|UPDATE)/i.test(s)).length === 1, JSON.stringify(D1.log.slice(w1)));
+    ok('log: a second batch is one more INSERT and no extra prune write', D1.log.slice(w1).filter(s => /^\s*(INSERT|DELETE|UPDATE)/i.test(s) && !/INTO meta\(k,v\) VALUES\('lq:'/.test(s)).length === 1, JSON.stringify(D1.log.slice(w1)));
     ok('log: bad family id / bad body / empty / too many events rejected', (await post({ fam: 'x', sid: 'abcd1234', ev })).status === 400 && (await post('x')).status === 400
       && (await post({ fam, sid: 'abcd1234', ev: [] })).status === 400 && (await post({ fam, sid: 'abcd1234', ev: Array(401).fill({ k: 'tap', t: t0 }) })).status === 400 && (await post({ fam, sid: '!', ev })).status === 400);
     ok('log: oversized batch rejected (413)', (await post({ fam, sid: 'abcd1234', ev: [{ k: 'tap', t: t0, x: 'a'.repeat(70000) }] })).status === 413);
@@ -377,7 +377,7 @@ async function outageRegression(ok) {
     await post({ fam, sid: 'par00001', tz: -120, ev: [{ i: 1, t: t0 - 50000, k: 'sync', why: 'net', n: 0, kid: 0 }] });
     const h1 = (await f('/api/save/' + fam)).headers.get('x-sync-fail');
     const w = D1.log.length; await post({ fam, sid: 'kid00001', tz: -120, ev: [{ i: 1, t: t0 - 60000, k: 'sync', why: 'net', n: 0, kid: 1 }, { i: 2, t: t0 - 59000, k: 'tap' }] });
-    const writes = D1.log.slice(w).filter(s => /^\s*(INSERT|UPDATE)/i.test(s)).length;
+    const writes = D1.log.slice(w).filter(s => /^\s*(INSERT|UPDATE)/i.test(s) && !/INTO meta\(k,v\) VALUES\('lq:'/.test(s)).length;
     const r2 = await f('/api/save/' + fam); const h2 = r2.headers.get('x-sync-fail');
     await post({ fam, sid: 'kid00001', tz: -120, ev: [{ i: 3, t: t0 - 90000, k: 'sync', why: 'net', n: 1, kid: 1 }] });
     const h3 = (await f('/api/save/' + fam)).headers.get('x-sync-fail');
