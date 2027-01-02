@@ -137,7 +137,7 @@ const { makeKey, TTL } = createRequire(import.meta.url)(path.join(ROOT, 'cf/tool
 // 5. new clips with no key: a daily allowance for all callers together; then 429 for a new one, stored ones go on, the key is not limited
 { const src = fs.readFileSync(WORKER, 'utf8'), num = k => +new RegExp(k + '=(\\d+)').exec(src)[1], per = num('TTS_OPEN_MIN'), row = () => +db.prepare('SELECT v FROM meta WHERE k=?').get('ttsopen:' + today).v;
   ok('the clips of the allowance stay well below the clips of a day', num('TTS_OPEN_DAY') / per <= 5000 / 4, per); const a = row(); await f('/api/tts?t=' + T('דג')); ok('a very short clip counts as the minimum', row() === a + per, row() - a); }
-{ const D = 'ttsopen:' + today, LIM = +/const TTS_OPEN_DAY=(\d+)/.exec(fs.readFileSync(WORKER, 'utf8'))[1]; ok('the allowance of a whole month stays below the monthly cap', LIM * 31 < 950000, LIM);
+{ const D = 'ttsopen:' + today, LIM = +/const TTS_OPEN_DAY=(\d+)/.exec(fs.readFileSync(WORKER, 'utf8'))[1]; ok('the allowance of a whole month stays below the monthly cap', LIM * 31 < 800000, LIM);
   db.prepare('UPDATE meta SET v=? WHERE k=?').run(String(LIM - 3), D); const n = google.length;
   ok('allowance used up: 429, Google not called', (await f('/api/tts?t=' + T('עוד משפט'))).status === 429 && google.length === n);
   ok('a stored clip still plays', (await f(clip)).status === 200); ok('with the key a new one is made', (await f('/api/tts?t=' + T('עוד משפט'), { headers: K })).status === 200 && google.length === n + 1); }
