@@ -102,7 +102,7 @@ async function run({ site = process.env.SITE || 'https://oren-game.pages.dev', k
       await new Promise(f => setTimeout(f, 2000));
     }
   };
-  const state = async () => { const r = await call('/api/tts/level'); return r.status === 200 ? r.json() : { status: r.status }; };
+  const state = async (q = '') => { const r = await call('/api/tts/level' + q); return r.status === 200 ? r.json() : { status: r.status }; };
   const S = await state();
   if (!S.ok) return end(1, S.status === 401 ? 'the site refused the voice key (VOICE_KEY, made by cf/tools/voicekey.js)' : 'the site did not answer (' + S.status + ')');
   const L = await call('/api/tts/list');
@@ -155,7 +155,7 @@ async function run({ site = process.env.SITE || 'https://oren-game.pages.dev', k
     if (up.status === 429) { const why = (await up.json().catch(() => ({}))).why; stopped = why === 'full' ? 'voice store full' : why === 'daily' ? 'daily limit, the rest on the next run' : 'the site said too many calls'; break; }
     if (up.status !== 409) errors++;   // 409: the clip changed or waits for approval since; a later run takes it
   }
-  const after = await state(); if (after.ok) fill = after.fill;
+  const after = await state('?fill'); if (after.ok) fill = after.fill;
   return end(code, stopped);
 }
 

@@ -699,6 +699,7 @@ async function publishCandidate(env,key,id){
 }
 /* #5764 Voice levelling: cf/tools/voicelevel.js (in Actions) trims and levels the recorded clips. Both calls take the voice tools' key only, not the parent's.
    GET = the sentences that need nothing (levelled, also when rolled back since) or wait for approval, as key ids, and the voice store fill in percent.
+   GET ?fill = the fill only: the id lists group the whole release table, so a run asks for them once (#6852).
    POST ?t&v&r&src=<sha256 of the clip it was made from>, body = the levelled MP3: a new release, only while that clip is still the live one and nothing waits
    for approval. The tool checks the audio before it sends it. A levelled clip is named key:[repair.]lv-<id>~<source id>, with an empty source for the original. */
 const LEVEL_DAY=2000;
@@ -709,8 +710,9 @@ async function level(req,env,u){
  if(req.method==='GET'){
   const ids=async q=>((await env.DB.prepare('SELECT group_concat(substr(key,5,16)) AS ids FROM ('+q+')').first())||{}).ids||'';
   const newest=where=>"SELECT key FROM (SELECT key,clip,MAX(version) FROM tts_release "+where+" GROUP BY key) WHERE clip GLOB '*lv-*'";
-  const size=Math.max(...await Promise.all((voiceDbs(env)||[env.DB]).map(dbSize)));
-  return J({ok:true,done:await ids(newest('WHERE active=1')+' UNION '+newest('')),waiting:await ids('SELECT key FROM tts_pending'),fill:Math.round(100*size/VOICE_LIMIT)});
+  const size=Math.max(...await Promise.all((voiceDbs(env)||[env.DB]).map(dbSize))),fill=Math.round(100*size/VOICE_LIMIT);
+  if(u.searchParams.has('fill'))return J({ok:true,fill});
+  return J({ok:true,done:await ids(newest('WHERE active=1')+' UNION '+newest('')),waiting:await ids('SELECT key FROM tts_pending'),fill});
  }
  if(req.method!=='POST')return J({error:'method'},405);
  const x=qClean(Object.fromEntries(u.searchParams)),bin=await req.arrayBuffer();
