@@ -501,8 +501,9 @@ async function evlog(req,env,u){const now=Date.now();
    plus a monthly character cap below Google's free tier.
    #3870 the HARD BLOCK: the one place that calls Google is synth(); it first RESERVES the characters it will send (the length of the text
    actually sent) in ONE atomic statement on the D1 counter, and calls Google only if that succeeded. No counter = no call (fail closed).
-   TTS_CAP is the cap the owner sets; TTS_STOP is what is enforced: never above the free tier (TTS_FREE) minus a safety margin. */
-const TTS_CAP=950000;const TTS_FREE=1000000,TTS_MARGIN=50000,TTS_STOP=Math.min(TTS_CAP,TTS_FREE-TTS_MARGIN);const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
+   TTS_CAP is the cap the owner sets; TTS_STOP is what is enforced: never above the free tier (TTS_FREE) minus a safety margin.
+   The margin is a fifth of the free tier: our count and Google's can differ by several percent, and going over is billed. */
+const TTS_CAP=800000;const TTS_FREE=1000000,TTS_MARGIN=200000,TTS_STOP=Math.min(TTS_CAP,TTS_FREE-TTS_MARGIN);const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 /* #5772 Who may call what. Open: the audio version, a clip of the game (GET /api/tts), the clip list for "download all voices", the play counts the game posts.
    Everything else needs the parent key (x-admin-key = DIAG_KEY, or a page opened once with ?key=, which leaves a cookie for /api/tts), or the short-lived key
