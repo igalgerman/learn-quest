@@ -466,7 +466,7 @@ async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'u
  if(!full&&scanned<3000)next=null;else if(!full)next=last+'.'+(asc?999999:0);/* scan cap: go on after the last row read */
  return J(since!=null?{ev:R,next,top}:{ev:R,next});}
 /* #6019 devices that are not connected share one hourly budget of log uploads, in characters (each request counts as at least LOGQ_MIN); a full one answers 429 and the game
-   keeps its events and sends them later. One statement counts and takes, and writes nothing when the budget is full. A connected device has no such limit. */
+   keeps its events and sends them later (a screenshot sent alone and refused twice is dropped by the game). One statement counts and takes, and writes nothing when the budget is full. A connected device has no such limit. */
 const LOGQ=5e6,LOGQ_MIN=1e4;
 async function logQuota(env,n,now){const c=Math.max(LOGQ_MIN,n),lim=+env.LOG_QUOTA||LOGQ;
  return !!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('lq:'||?1,?2) ON CONFLICT(k) DO UPDATE SET v=CAST(meta.v AS INTEGER)+?2 WHERE CAST(meta.v AS INTEGER)+?2<=?3 RETURNING v").bind(new Date(now).toISOString().slice(0,13),c,lim).first());}
