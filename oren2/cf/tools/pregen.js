@@ -292,7 +292,8 @@ async function upload(L, key, failed = 0) {
     console.log(`${why} (${st.newToday} new today). ${missing().length} of ${L.length} sentences still missing` + (q ? `, ${rest.length} handed to the site's queue (made automatically while the game is used): ${nums(q)}` : '')); };
   try { console.log('download list:', nums(await post('/api/tts/list', L))); } catch (e) { if (e instanceof NoKey) throw e; console.log('list upload failed:', e.name); }
   console.log(`site ${SITE} · to check ${todo.length} of ${L.length} · new today so far ${st.newToday}/${DAY_MAX}`);
-  for (let pass = 0, list = todo; pass < 2 && list.length; pass++, list = left()) {
+  const why = new Set();   // #6901 Google's reason for a 400, each one once
+  for (let pass = 0, list = todo;pass < 2 && list.length; pass++, list = left()) {
     if (pass) console.log(`trying ${list.length} sentences without a recording once more`);
     for (let i = 0; i < list.length;) {
       if (st.newToday + BATCH > DAY_MAX) return handOff('daily limit reached');
@@ -310,6 +311,7 @@ async function upload(L, key, failed = 0) {
       made += n; st.newToday += n; used = +j.used; i += BATCH; save();
       const bad = j.res.filter(x => !['hit', 'new', 'staged', 'pending', 'empty'].includes(x)), none = part.length - j.res.length;
       console.log(`${Math.min(i, list.length)}/${list.length} checked · new ${made} (${chars} chars) · live ${hits} · awaiting review ${pending} · month ${used}/${+j.cap}${none > 0 ? ` · no answer ${none}` : ''}${bad.length ? ` · problems ${bad.length}: ` + j.res.map((x, k) => bad.includes(x) ? sid(txt(part[k])) + ' ' + (CODE.test(x) ? x : 'other') : '').filter(Boolean).join(', ') : ''}`);
+      for (const w of j.reasons || []) { const line = String(w).replace(/[^ -~]+/g, ' ').slice(0, 240); if (!why.has(line)) { why.add(line); console.log('google 400 reason: ' + line); } }
       if (bad.includes('full')) { console.log('the voice store is full (#5789): no new sentences; stopping.'); return; }
       if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, +j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
       if (bad.includes('cap')) { console.log('monthly cap reached; stopping.'); capAlarm(st, save, used, +j.cap, 'cap', key); return; }

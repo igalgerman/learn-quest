@@ -27,7 +27,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   const f = (u, o, e = env) => m.default.fetch(new Request('https://oren.test' + u, { ...o, headers: { 'x-admin-key': 'sekret', ...((o || {}).headers || {}) } }), e, ctx);
   const calls = []; let gDelay = 0; let googleDown = false; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); b.url = String(u); if (gDelay) await new Promise(r => setTimeout(r, gDelay));
-    if (b.audioConfig.audioEncoding === 'MP3_64_KBPS' && !/\/v1beta1\/text:synthesize$/.test(b.url)) return new Response('{}', { status: 400 });   // as Google: that format is v1beta1 only
+    if (b.audioConfig.audioEncoding === 'MP3_64_KBPS' && /Chirp3-HD/.test(b.voice.name)) return new Response('{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"Unsupported audio encoding."}}', { status: 400 });   // #6901 as Google's page for Chirp 3 HD: not a listed format
     if (googleDown === 'throw') throw new Error('network'); if (googleDown) return new Response('{}', { status: googleDown === true ? 500 : googleDown });
     return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
   const MK = () => 'ttsuse:' + ptMonth(new Date());
@@ -55,9 +55,9 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תּוֹר אֶחָד']) });
     await countedBy('the queue (made while the game is used)', async () => { now += 31000; await f('/api/save/x'); }); Date.now = Date0; }
 
-  // #5764 new clips are MP3 64 kbps; voice, speed, monthly cap and the counted characters are as before
+  // #6901 new clips are plain MP3 (Google refuses MP3_64_KBPS for this voice); voice, speed, monthly cap and the counted characters are as before
   { const S = 'אֵיכוּת טוֹבָה', u0 = used(), c0 = calls.length; const r = await f('/api/tts?t=' + T(S)); const b = calls[c0];
-    ok('#5764 a new clip is asked as MP3 64 kbps', r.status === 200 && b.audioConfig.audioEncoding === 'MP3_64_KBPS', r.status + ' ' + JSON.stringify(b.audioConfig));
+    ok('#6901 a new clip is asked as MP3', r.status === 200 && b.audioConfig.audioEncoding === 'MP3', r.status + ' ' + JSON.stringify(b.audioConfig));
     ok('#5764 same voice and speed, and the count is still the characters sent', b.voice.name === 'he-IL-Chirp3-HD-Kore' && b.voice.languageCode === 'he-IL' && b.audioConfig.speakingRate === 0.9 && used() - u0 === b.input.text.length); }
 
   // 2. the count is the text actually sent (digits become words, emoji go, the dictionary respells), not the raw text
@@ -159,6 +159,22 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     ok('#4077 a repeat call reads pending for the first text (staged)', j2.res[0] === 'pending', JSON.stringify(j2.res));
     const Dd = ['פְּרֶגֶן אַרְבַּע אֶחָד', 'פְּרֶגֶן אַרְבַּע שְׁנַיִם']; setUsed(0); googleDown = 400; c0 = calls.length; j = await P(Dd); googleDown = false;
     ok('#4077 Google 4xx does not stop the batch: 2 calls, month counter unchanged', calls.length - c0 === 2 && used() === 0 && j.res.join() === 'google 400,google 400', JSON.stringify(j.res) + ' used ' + used()); }
+
+  // #6901 a Google 400 says why in the pregen log: Google's status and message only, never the sentence or a key
+  { const S = 'סִבָּה מִגּוּגְל', gf = globalThis.fetch, log0 = console.log, st0 = setTimeout, lines = []; setUsed(0);
+    const msg = `Sentence starting with: "${S.slice(0, 5)}" is too long.\n::error::x`;
+    const why = async (status, message) => { lines.length = 0;
+      process.env.HOME = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tts6901-')); process.env.SITE = 'https://oren.test'; process.env.VOICE_KEY = '';
+      const PRE = path.join(L.ROOT, 'cf', 'tools', 'pregen.js'); delete require.cache[PRE]; const P = require(PRE);
+      globalThis.fetch = async (u, o) => String(u).startsWith('https://oren.test') ? f(String(u).slice(17), o)
+        : new Response(JSON.stringify({ error: { code: 400, status, message, details: [{ secret: 'DETAIL' }] } }), { status: 400 });
+      console.log = (...a) => lines.push(a.join(' ')); globalThis.setTimeout = (fn, ms, ...a) => st0(fn, Math.min(ms, 5), ...a);
+      try { await P.upload([S], '', 0); } finally { console.log = log0; globalThis.fetch = gf; globalThis.setTimeout = st0; }
+      return lines.join('\n'); };
+    const a = await why('INVALID_ARGUMENT', 'API key not valid. Please pass a valid API key.');
+    ok('#6901 the pregen log has Google status and message of a 400', /google 400 reason: INVALID_ARGUMENT: API key not valid\. Please pass a valid API key\./.test(a), a);
+    const b = await why('INVALID_ARGUMENT', `Bad input ${S} for key AIzaSyA1234567890abcdefghijklmnopqrstuv . ${msg}`);
+    ok('#6901 the log never has the sentence, a key or other parts of the answer', b.includes('google 400 reason: INVALID_ARGUMENT: Bad input') && !/[\u0590-\u05FF]|AIza|DETAIL/.test(b) && !/^::error/m.test(b), b); }
 
   // 10. #6123 a sentence that always fails does not hold the background queue: the next one is still made, and the bad one reaches Google at most 3 times, then it is dropped
   { const Date0 = Date.now; let now = Date0() + 48 * 3600e3; Date.now = () => now; const gf = globalThis.fetch;

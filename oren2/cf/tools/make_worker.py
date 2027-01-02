@@ -999,28 +999,32 @@ async function listen(req,env,u){const p=u.pathname;if(p.startsWith('/api/tts/li
  return J({error:'not found'},404);}
 /* what the voice must not read aloud: emoji and pictographs (with their variation selectors, joiners, keycaps, flags) and ✓ ✗ */
 const noEmoji=t=>{const c=t.replace(/\\s*[\\u2190-\\u21FF]\\s*/g,', ').replace(/[\\p{Extended_Pictographic}\\p{Regional_Indicator}\\p{Emoji_Modifier}\\u{E0020}-\\u{E007F}\\u200D\\uFE0E\\uFE0F\\u20E3\\u2713\\u2717\\u2714\\u2718]/gu,'').replace(/[ ]{2,}/g,' ').trim();return c||t;};
+/* #6901 why Google refused, for the pregen log: its status and message only, never the sentence or a key (what was sent, quoted pieces, non-ASCII and long tokens go) */
+async function googleWhy(r,sent){try{const e=(await r.json()).error||{};let m=String(e.message||'');if(sent.length>3)m=m.split(sent).join('…');
+ m=m.replace(/starting with[^]*/i,'starting with …').replace(/"[^"]*"/g,'…').replace(/[^ -~]+/g,' ').replace(/[A-Za-z0-9_-]{24,}/g,'...').replace(/ {2,}/g,' ').trim().slice(0,200);
+ return (/^[A-Z_]{1,30}$/.test(e.status)?e.status:'?')+': '+m;}catch(x){return '';}}
 async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.startsWith('he-'))text=await fixText(env,heNum(text),only);
  if(!text.length)return {length:0,status:400};
  const mk=monthKey(),rs=text.length>TTS_STOP?'cap':await ttsAdd(env,mk,text.length);/* #3870 reserve what is sent, then call (the only Google call in this worker) */
  if(rs==='cap')return {length:0,status:429,why:'monthly cap'};if(rs!=='ok')return {length:0,status:503,why:'counter'};
  let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1beta1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
-   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3_64_KBPS',speakingRate:rate}})});}catch(e){}/* #5764 MP3 64 kbps mono (v1beta1 only) */
- if(!r||!r.ok){if(r&&r.status>=400&&r.status<500)await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502};}/* give the characters back only on a 4xx (Google surely did not bill); a throw, timeout or 5xx may have been billed: keep it counted */
+   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});}catch(e){}/* #6901 plain MP3: MP3_64_KBPS is not a listed format of the Chirp 3 HD voices */
+ if(!r||!r.ok){if(r&&r.status>=400&&r.status<500)await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502,g:r&&r.status===400?await googleWhy(r,text):''};}/* give the characters back only on a 4xx (Google surely did not bill); a throw, timeout or 5xx may have been billed: keep it counted */
  let s='';try{s=atob((await r.json()).audioContent||'');}catch(e){}if(!s)return {length:0,status:204};/* #6123 an answer with no audio is a failure like any other */const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
 /* Create game sentences in advance: POST {texts:[...]} up to 15, each a text (game voice) or {t,v,r} (e.g. the English voice); existing recordings are skipped. New recordings are staged for review. */
 async function pregen(req,env){if(req.method!=='POST')return new Response('{"error":"method"}',{status:405,headers:JH});
  let L;try{L=(await req.json()).texts;if(!Array.isArray(L)||L.length>15||L.some(t=>typeof t!=='string'&&!(t&&typeof t==='object'&&typeof t.t==='string')))throw 0;}catch(e){return new Response('{"error":"bad request"}',{status:400,headers:JH});}
- const out=[];const du=await dayUsed(env);let made=0;
+ const out=[],reasons=new Set();const du=await dayUsed(env);let made=0;
  for(const x of L){const c=qClean(x);if(c==null){out.push(typeof x==='string'||!x.t.trim()?'empty':'bad voice');continue;}const i=qItem(c),text=i[0],voice=i[1],rate=+i[2];
   const key=await ttsKey(voice,rate,text);
   if(await pendingKey(env,key)){out.push('pending');continue;}
   if(await kvGet(env,await publishedKey(env,key),'arrayBuffer')){out.push('hit');continue;}
   if(await storeFull(env,key)){out.push('full');continue;}
   if(du+made>=bgBudget(env)){out.push('budget');continue;}
-  const bin=await synth(env,voice,rate,text);if(!bin.length){out.push(bin.why?(bin.why==='monthly cap'?'cap':'counter'):'google '+bin.status);if(!bin.why&&bin.status>=500)break;continue;}/* #4077 a Google 5xx (or a throw = 502) stays counted: stop the batch, no later text is sent or listed */
+  const bin=await synth(env,voice,rate,text);if(!bin.length){out.push(bin.why?(bin.why==='monthly cap'?'cap':'counter'):'google '+bin.status);if(bin.g)reasons.add(bin.g);if(!bin.why&&bin.status>=500)break;continue;}/* #4077 a Google 5xx (or a throw = 502) stays counted: stop the batch, no later text is sent or listed */
   await stageClip(env,key,bin);made++;out.push('staged');}
  if(made)await dayPut(env,du+made);
- return new Response(JSON.stringify({ok:true,res:out,used:await ttsUsed(env),cap:TTS_CAP}),{headers:JH});}
+ return new Response(JSON.stringify({ok:true,res:out,reasons:[...reasons],used:await ttsUsed(env),cap:TTS_CAP}),{headers:JH});}
 const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:JH});
 /* no new clip (a walk, or a full store): 429, the game uses the browser voice */
 const noClip=why=>new Response('{"ok":false,"why":"'+(why==='walk'?'walk':'voice store full')+'"}',{status:429,headers:{...JH,'x-voice':why}});
