@@ -62,6 +62,8 @@ try:
         out = "\n".join([r.stdout, r.stderr, summary.read_text(encoding="utf-8"), output.read_text(encoding="utf-8")])
         assert r.returncode == 0, (name, r.returncode, out[-2000:]); check(name, out); return out
 
+    asked = {x if isinstance(x, str) else "%s|%s|%s" % (x["v"], x["r"], x["t"]): 1 for x in L}   # #6861 asked, no recording = missing
+    (pre / "state.json").write_text(json.dumps({"no": asked}))
     out = run("voicemissing", str(G / "cf" / "tools" / "voicemissing.js"))
     assert "6 of 6 " in out and sid(S[0]) in out and sid("Purple elephant") in out, out
 

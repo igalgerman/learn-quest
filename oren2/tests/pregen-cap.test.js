@@ -50,6 +50,12 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
     const r = cp.spawnSync(process.execPath, [VM], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: a.dir, GITHUB_STEP_SUMMARY: sumF, GITHUB_OUTPUT: outF } });
     const o = fs.readFileSync(outF, 'utf8');
     ok(r.status === 0 && /^text=.*monthly voice cap reached/m.test(o) && /made \d+/.test(o), '#3903 voice-missing status text carries the cap flag (dashboard + night report read it)', o); }
+  // 6b. #6861 pregen remembers which sentences the site answered for without a recording; one it never got an answer for is not checked
+  { mode = 'cap'; const h6 = tmp(); const r = await run(h6, 'cap');
+    ok(Object.keys(r.state.no || {}).length === 3, '#6861 an answer without a recording is remembered', JSON.stringify(r.state));
+    const s = await run(h6, 'ok'); ok(Object.keys(s.state.no || {}).length === 0 && Object.keys(s.state.done).length === 3, '#6861 once recorded it is forgotten', JSON.stringify(s.state));
+    const t = await run(tmp(), '500', null, 'k6'); ok(Object.keys(t.state.no || {}).length === 0, '#6861 a failed call checks nothing', JSON.stringify(t.state));
+    n = 0; const p = await run(tmp(), 'partial'); ok(Object.keys(p.state.no || {}).length === 0, '#6861 a text with no answer is not checked', JSON.stringify(p.state)); }
   // 7. #4295 Google answers 403 (API switched off by the budget block): same as the cap: stop at once (one call, no sleeping loop), ONE alarm a month
   { n = 0; const h2 = tmp(); const f = await run(h2, '403');
     ok(f.code === 0 && /^::error/m.test(f.log) && /403/.test(f.log) && /403/.test(f.sum) && f.state.capMonth === month, '#4295 google 403: stops with an ::error annotation + summary, month remembered', f.code + ' ' + f.log.slice(0, 300));

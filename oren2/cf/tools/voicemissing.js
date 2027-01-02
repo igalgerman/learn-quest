@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* #400 Read-only report after pregen: how many kid sentences have no recording yet, and the short ids of the first 20 (#5770: never the text).
+/* #400 Read-only report after pregen: how many kid sentences have no recording (#6861: and, apart, how many are not checked yet), and the short ids of the first 20 missing (#5770: never the text).
    Reads pregen's said.json and state.json and the site's aggregate voice check report.
    Prints to the log, adds the job summary in GitHub Actions
    ($GITHUB_STEP_SUMMARY) and `missing=<n>` + `text=<line>` to $GITHUB_OUTPUT (the deploy workflow posts the line
@@ -17,7 +17,8 @@ async function main() {
     console.log('voice missing: no sentence list yet (' + LIST + '); run pregen.js first');
     add(process.env.GITHUB_STEP_SUMMARY, '### Voice recordings\nno sentence list yet (pregen did not collect)\n'); return; }
   try { st = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch (e) {}
-  const miss = L.filter(x => !(st.done || {})[idOf(x)]);
+  /* #6861 only a sentence the site answered for without a recording is missing (state.no, pregen.js); one it never answered for is just not checked */
+  const open = L.filter(x => !(st.done || {})[idOf(x)]), miss = open.filter(x => (st.no || {})[idOf(x)]), unchecked = open.length - miss.length;
   // The pronunciation checker runs in a separate job with its own cache.
   let bad = null;
   try {
@@ -29,14 +30,16 @@ async function main() {
     }
   } catch (e) {}
   const day = new Date().toISOString().slice(0, 10), made = st.day === day ? st.newToday || 0 : 0;
-  const dline = `voice ${day}: made ${made} · missing ${miss.length} · bad ${bad ?? 'unknown'}`;
-  try { const f = path.join(DIR, 'daily.json'); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} d[day] = { made, missing: miss.length, bad }; fs.writeFileSync(f, JSON.stringify(d)); } catch (e) {}
+  const dline = `voice ${day}: made ${made}${unchecked ? '' : ` · missing ${miss.length}`} · bad ${bad ?? 'unknown'}`;   // unchecked: the count is already first (a status holds 140 characters)
+  try { const f = path.join(DIR, 'daily.json'); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} d[day] = { made, missing: miss.length, unchecked, bad }; fs.writeFileSync(f, JSON.stringify(d)); } catch (e) {}
   /* #2942: said.json comes from the pregen cache; if pregen failed early it can be from an earlier run, so say its age in the summary */
   let age = ''; try { const h = (Date.now() - fs.statSync(LIST).mtimeMs) / 36e5; if (h > 24) age = `\n(sentence list is ${Math.round(h)} h old: pregen may have failed early)\n`; } catch (e) {}
   /* #3903 pregen stopped on the monthly voice cap this month: say so in the status the dashboard and the night report read */
   /* same month key as capAlarm() in pregen.js (YYYY-MM, UTC) */
   const capped = st.capMonth === new Date().toISOString().slice(0, 7) ? ' · monthly voice cap reached' : '';
-  const line = `${miss.length} of ${L.length} kid sentences have no recording yet · ${dline}${capped}`;
+  /* #6861 while anything is not checked the line holds no "<n> of <n>", so health metric G3 reads nothing new (and not green) */
+  const count = unchecked ? `${miss.length} with no recording · ${unchecked} not checked yet · total ${L.length}` : `${miss.length} of ${L.length} kid sentences have no recording yet`;
+  const line = `${count} · ${dline}${capped}`;
   const top = miss.slice(0, SHOW).map(x => sid(txt(x)));   // #5770 counts and short ids only
   console.log('voice missing: ' + line + (miss.length > SHOW ? ` (first ${SHOW}):` : miss.length ? ':' : ''));
   if (top.length) console.log('  ' + top.join(' '));

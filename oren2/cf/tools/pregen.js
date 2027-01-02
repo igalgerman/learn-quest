@@ -283,7 +283,7 @@ const FAIL_MAX = 5, NEVER = /^(bad voice|google 400)$/;   // NEVER: no later cal
 async function upload(L, key, failed = 0) {
   fs.mkdirSync(DIR, { recursive: true });
   const st = readState();
-  const today = new Date().toISOString().slice(0, 10); if (st.day !== today) { st.day = today; st.newToday = 0; } st.done = st.done || {};
+  const today = new Date().toISOString().slice(0, 10); if (st.day !== today) { st.day = today; st.newToday = 0; } st.done = st.done || {}; st.no = st.no || {};   // #6861 no = the site answered, without a recording; neither = not checked yet (voicemissing.js)
   const save = () => fs.writeFileSync(STATE, JSON.stringify(st));
   const never = new Set(), missing = () => L.filter(x => !st.done[idOf(x)]), left = () => missing().filter(x => !never.has(idOf(x)));
   const todo = left(); let made = 0, chars = 0, hits = 0, pending = 0, used = '?', fails = 0;
@@ -305,7 +305,7 @@ async function upload(L, key, failed = 0) {
         if (++fails >= FAIL_MAX) { save(); console.log(`::warning title=Voice pregen stopped::the site failed ${fails} calls in a row (${status || e.name}): ${missing().length} of ${L.length} sentences still missing, the next run goes on`); return; }
         console.log('call failed:', status || e.name, '— waiting a minute'); await sleep(60000); continue; }
       fails = 0;
-      let n = 0; j.res.forEach((x, k) => { const id = idOf(part[k]); if (['hit', 'new', 'staged', 'pending', 'empty'].includes(x)) st.done[id] = 1; else if (NEVER.test(x)) never.add(id);
+      let n = 0; j.res.forEach((x, k) => { const id = idOf(part[k]); if (['hit', 'new', 'staged', 'pending', 'empty'].includes(x)) { st.done[id] = 1; delete st.no[id]; } else { st.no[id] = 1; if (NEVER.test(x)) never.add(id); }
         if (x === 'pending' || x === 'staged') pending++;
         if (x === 'new' || x === 'staged') { n++; chars += txt(part[k]).length; } if (x === 'hit') hits++; });
       made += n; st.newToday += n; used = +j.used; i += BATCH; save();
